@@ -40,8 +40,10 @@ agent/src/    podcast/ingest.ts — spec 005 steps 1-3, runs in GitHub Actions, 
               podcast/youtube.ts — spec 005 step 13 (YouTube upload via podcast/youtubeApi.ts), GitHub Actions only
               podcast/podcastAudio.ts — spec 019 item 5.1 (the audio podcast feed's MP3 at −16 LUFS with chapters and artwork;
               podcastAudioRun.ts, podcast_audio.yml), GitHub Actions only; the feed is lib/podcastFeed.ts and lib/server/podcast.ts
-              podcast/shorts.ts — spec 005 step 14 (Shorts from picked key quotes: titles, draw with ffmpeg + podcast/shortsRender.ts,
-              schedule on YouTube), GitHub Actions only; fonts for the burned-in text in agent/assets/fonts
+              podcast/shorts.ts — spec 005 step 14 (Shorts: Claude's picks as whole ideas of 45 s to 2:55 (podcast/shortIdeas.ts,
+              lib/shortConcepts.ts, since 2 December 2026), titles, draw with ffmpeg + podcast/shortsRender.ts, schedule on YouTube),
+              GitHub Actions only; fonts for the burned-in text in agent/assets/fonts; podcast/compareShorts.ts (mode compare, by hand)
+              puts the Shorts made before beside the whole ideas on one episode, on a blind page to score
               podcast/graphics/ — motion graphics (docs/specs/021-motion-graphics.md): templates/ are plain HTML pages
               (in/hold/out motion and window.seek in templates/runtime.js) drawn by render.ts in headless Chromium
               (Playwright, pinned in package.json; the workflows install its Chromium) into ProRes 4444 clips with alpha,
@@ -230,11 +232,16 @@ same API, normalizes it to −14 LUFS, saves it to `04 Final` in Drive, and move
 `docs/specs/011-thumbnails.md`), which needs `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`; the producer picks one and
 approves the episode there (Checkpoint D). "Upload to YouTube" then starts `podcast_youtube.yml` (`agent/src/podcast/youtube.ts`,
 `docs/specs/012-youtube-upload.md`), which signs in as the channel owner with the `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` and
-`YOUTUBE_REFRESH_TOKEN` repo secrets. Under Shorts the producer ticks key quotes; `podcast_shorts.yml` (`agent/src/podcast/shorts.ts`,
-`docs/specs/013-shorts.md`) runs in one of four modes: pick (Claude suggests the strongest quick moments, plus up to
-five longer ones of 90 seconds to 3 minutes with real substance, which keep their own seats in the ranking —
-`lib/shortPicks.ts`), titles (Claude writes headlines and titles), render (ffmpeg, from the final cut; no Descript; every
-short must be 5 seconds to 3 minutes, a floor the Studio's save also holds) and upload
+`YOUTUBE_REFRESH_TOKEN` repo secrets. Under Shorts the producer adds Claude's picks or ticks key quotes; `podcast_shorts.yml` (`agent/src/podcast/shorts.ts`,
+`docs/specs/013-shorts.md`) runs in one of four modes: pick (**a Short is one whole idea, not a quote** (Tom, 2 December
+2026, after a blind comparison: the Shorts cut from key quotes ran 7 to 31 seconds and stopped before their point):
+Claude picks ideas of 45 s to 2:55 that open on a line that works cold and end once the idea has landed, then reads each
+again with what is around it; the code snaps them to whole sentences, takes each on to its landing or drops it, leaves out
+a leading "And"/"So"/"Yeah", and gives about 0.6 s before the first word and 1.2 s after the last —
+`lib/shortConcepts.ts`, `agent/src/podcast/shortIdeas.ts`; ticking a key quote takes the idea Claude found around it),
+titles (Claude writes headlines and titles), render (ffmpeg, from the final cut; no Descript; every
+short must be 5 seconds to 3 minutes, a floor the Studio's save also holds; the name under the video follows the speaker,
+and the audio fades out only after the last word) and upload
 (the shorts approved at Checkpoint E, scheduled one a day, with the same YouTube secrets). The transcript Google Doc beside the video only works in a shared drive:
 service accounts have no My Drive storage and cannot create files there. Secrets: `PODCAST_SA_JSON`,
 `ASSEMBLYAI_API_KEY`, `RESEND_API_KEY`, and `AUPHONIC_API_KEY` (the clean-up comparison, and renders with Auphonic as

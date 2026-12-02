@@ -1,8 +1,8 @@
 // Spec 005 step 14: Shorts from the key quotes, cut from the final cut (docs/specs/013-shorts.md).
 // Four jobs, picked by SHORTS_MODE:
-//   pick     Claude reads the final cut and suggests the moments that would make the strongest
-//            YouTube Shorts, best first, each with a score out of 10, a hook and a reason,
-//            following the producer's direction if given
+//   pick     Claude reads the final cut and suggests whole ideas for YouTube Shorts (45 s to 2:55, opening on a
+//            line that works cold, ending once the idea has landed; shortIdeas.ts), best first, each with a score
+//            out of 10, its opening words, the idea and why, following the producer's direction if given
 //   titles   Claude writes a headline and a YouTube title for each short the producer picked
 //            from the key quotes and has not given both yet
 //   render   draws each short that changed: 1080x1920, the episode's picture trimmed at the
@@ -38,9 +38,10 @@ import { describeError, failureSubject, sendEmail } from './notify';
 import { loadSettings, storageBucket } from './settings';
 import { FONTS_DIR, LOGO, shortAss } from './shortsRender';
 import { createYoutube, YoutubeError } from './youtubeApi';
-import {
-    PICK_ASK, PICK_COUNT, pickInstructions, pickingTranscript, rankPicks, ShortPicksSchema, snapPick, speakerFor,
-} from '../../../lib/shortPicks';
+import { fadesFor, speakersOnFinalCut, speakerTurns, type SpokenWord } from '../../../lib/shortConcepts';
+import { timeMap } from '../../../lib/retime';
+import { findIdeas } from './shortIdeas';
+import type { ReviewedLine } from './notesDraft';
 import { randomUUID } from 'node:crypto';
 
 // YouTube needs a scheduled time comfortably in the future.
@@ -89,52 +90,49 @@ async function updateItem(id: string, change: (item: ShortItem) => ShortItem) {
     });
 }
 
-// The instructions come from the Studio settings (lib/studioSettings.ts shortsSystemPrompt).
+// The final cut's words with who says each, from the reviewed transcript moved onto the final cut (for the picks and
+// for the name under the video). Without a reviewed transcript the words have no speakers and one name is shown.
+async function spokenWords(episode: Episode, words: TimedWord[]): Promise<SpokenWord[]> {
+    const reviewedPath = episode.review?.reviewedPath;
+    if (!reviewedPath || !words.length) return words;
+    try {
+        const [raw] = await withRetry('Storage download', () => bucket.file(reviewedPath).download());
+        const lines = (JSON.parse(raw.toString('utf8')) as { lines: ReviewedLine[] }).lines;
+        return speakersOnFinalCut(lines, words, timeMap(lines.flatMap(l => l.words), words, words[words.length - 1].end + 1000));
+    } catch (error) {
+        console.warn(`⚠️ Could not read who says what (${(error as Error).message}); one name per short`);
+        return words;
+    }
+}
 
-// Claude reads the final cut and picks the moments that would make the strongest Shorts.
+// Claude reads the final cut and picks whole ideas for Shorts (shortIdeas.ts, lib/shortConcepts.ts): 45 s to 2:55,
+// each opening on a line that works cold and ending once its idea has landed.
 async function pickMoments(episode: Episode, words: TimedWord[]) {
     const notes = episode.notes!.approved!;
     const quotes = episode.final!.quotes ?? [];
     const client = new Anthropic({ apiKey: required('ANTHROPIC_API_KEY') });
-    let userMessage = `Episode: ${notes.titles[notes.chosenTitle] ?? episode.title}\n\nSummary:\n${notes.summary}\n\n`;
-    if (quotes.length) {
-        userMessage += 'Key quotes, to tell who is speaking:\n' +
-            quotes.map(q => `[${q.startMs}ms] ${q.speaker}: ${q.text}`).join('\n') + '\n\n';
-    }
-    userMessage += `The final cut, each line starting with its time in milliseconds:\n${pickingTranscript(words)}\n\n` +
-        pickInstructions(PICK_ASK, episode.shorts?.direction ?? '');
-    const response = await client.beta.messages.stream({
-        model: NOTES_MODEL,
-        max_tokens: 32000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        thinking: { type: 'adaptive' },
-        output_config: { effort: NOTES_EFFORT, format: betaZodOutputFormat(ShortPicksSchema) },
+    const spoken = await spokenWords(episode, words);
+    const { ideas, rejected, usd } = await findIdeas(client, {
+        words: spoken, quotes,
+        heading: `Episode: ${notes.titles[notes.chosenTitle] ?? episode.title}\n\nSummary:\n${notes.summary}\n\n`,
         system: shortsSystemPrompt(settings),
-        messages: [{ role: 'user', content: userMessage }],
-    }).finalMessage();
-    if (response.stop_reason === 'refusal') throw new Error('Claude declined to pick moments for Shorts');
-    if (!response.parsed_output) throw new Error('Claude returned its picks in an unexpected shape');
-    const usd = Math.round(claudeUsd(response.usage, priceOf(response.model, NOTES_MODEL)) * 100) / 100;
-    // For each pick: snap to clean word ends, drop nulls, and take the speaker from the key quotes.
-    const snapped = response.parsed_output.picks
-        .map(p => {
-            const s = snapPick(words, p.startMs, p.endMs);
-            if (!s) return null;
-            return {
-                startMs: s.startMs,
-                endMs: s.endMs,
-                score: p.score,
-                speaker: speakerFor(quotes, s.startMs, s.endMs, p.speaker),
-                hook: p.hook,
-                reason: p.reason,
-            };
-        })
-        .filter((s): s is NonNullable<typeof s> => !!s);
-    const ranked = rankPicks(snapped, PICK_COUNT);
-    const suggestions = ranked.map(r => ({ ...r, id: randomUUID().slice(0, 8) }));
-    if (!suggestions.length) throw new Error("None of Claude's picks fit a Short (5 seconds to 3 minutes); try again");
-    return { suggestions, usd };
+        direction: episode.shorts?.direction ?? '',
+    });
+    for (const r of rejected) console.log(`  left out: ${r}`);
+    const suggestions = ideas.map(p => {
+        const names = [...new Set(speakerTurns(spoken, p.startMs, p.endMs).map(t => t.speaker))];
+        return {
+            id: randomUUID().slice(0, 8), startMs: p.startMs, endMs: p.endMs,
+            speaker: (names.length ? names.join(' & ') : p.speaker).slice(0, 100),
+            score: Math.min(10, Math.max(1, Math.round(p.score))),
+            hook: p.hook.replace(/\s+/g, ' ').trim().slice(0, 200),
+            reason: p.reason.replace(/\s+/g, ' ').trim().slice(0, 300),
+            idea: p.concept.replace(/\s+/g, ' ').trim().slice(0, 300),
+            landing: p.landing.replace(/\s+/g, ' ').trim().slice(0, 300),
+        };
+    });
+    if (!suggestions.length) throw new Error("None of Claude's ideas made a whole Short of 45 seconds to 2:55; try again, or give it direction");
+    return { suggestions, usd: Math.round(usd * 100) / 100 };
 }
 
 
@@ -224,6 +222,7 @@ async function render(episode: Episode, words: TimedWord[]) {
     const l = shortLayout(aspect);
     const background = await makeBackground(aspect);
     const url = await finalCutUrl(episode);
+    const spoken = await spokenWords(episode, words);
     const warnings: string[] = [];
     const fmtTime = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
     let done = 0;
@@ -235,10 +234,16 @@ async function render(episode: Episode, words: TimedWord[]) {
             continue;
         }
         const ass = path.join(workDir, `${item.id}.ass`);
+        const heard = wordsBetween(words, inputs.startMs, inputs.endMs);
         fs.writeFileSync(ass, shortAss({
-            headline: inputs.headline, speaker: inputs.speaker, words: wordsBetween(words, inputs.startMs, inputs.endMs),
+            headline: inputs.headline, speaker: inputs.speaker, speakers: speakerTurns(spoken, inputs.startMs, inputs.endMs), words: heard,
             startMs: inputs.startMs, durationMs, aspect, colors: settings.colors,
         }));
+        // The audio fades out only once the last word has ended (lib/shortConcepts.ts fadesFor).
+        const fades = heard.length ? fadesFor({
+            startMs: inputs.startMs, endMs: inputs.endMs,
+            speechStartMs: Math.max(inputs.startMs, heard[0].start), speechEndMs: Math.min(inputs.endMs, heard[heard.length - 1].end),
+        }) : undefined;
         const local = path.join(workDir, `${item.id}.mp4`);
         step(`${item.title} (${fmtTime(inputs.startMs)}–${fmtTime(inputs.endMs)}): rendering`);
         // One short that cannot be made (stuck past its time limit, or refused by ffmpeg) is reported and the
@@ -246,7 +251,7 @@ async function render(episode: Episode, words: TimedWord[]) {
         try {
             await withRetry('Render', () => renderShort(url, local, {
                 startSeconds: inputs.startMs / 1000, durationSeconds: durationMs / 1000, aspect: aspectRatio(aspect),
-                background, ass, fontsDir: FONTS_DIR, width: SHORT_WIDTH, videoTop: l.video.top,
+                background, ass, fontsDir: FONTS_DIR, width: SHORT_WIDTH, videoTop: l.video.top, fades,
             }), 2);
         } catch (error) {
             const message = (error as Error).message;

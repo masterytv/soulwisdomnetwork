@@ -23,7 +23,7 @@ export const ESTIMATE_USD = {
     brollStock: 0.25,     // Claude choosing stock b-roll for every idea (the footage and photos are free)
     thumbnails: 0.25,     // Claude's texts and an AI background
     shortsTitles: 0.05,   // Claude's headlines and titles
-    shortsPick: 0.4,      // Claude reads the whole final cut and picks moments for Shorts (same model as the notes)
+    shortsPick: 0.8,      // Claude picks whole ideas for Shorts from the whole final cut, then reads each again (two requests; $0.6 in trials)
     clipsPick: 0.45,      // Claude reads the whole final cut and suggests topics for clips (spec 025)
     clipsTitlesPerClip: 0.05,  // Claude reads each clip's words (up to 15 minutes) and writes its texts
     clipsMomentsPerClip: 0.15,  // Claude looks at up to 24 small frames of a clip for its thumbnail moment

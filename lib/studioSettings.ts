@@ -270,8 +270,22 @@ export function notesSystemPrompt(s: StudioSettings): string {
     ].join('\n\n') + producerInstructions(s);
 }
 
-// The Shorts headline and title request (agent/src/podcast/shorts.ts).
+// The Shorts requests (agent/src/podcast/shortIdeas.ts picks, agent/src/podcast/shorts.ts headlines and titles). Since
+// 2 December 2026 a Short is one whole idea, not a quote (lib/shortConcepts.ts; Tom: "We want to be able to get the full
+// context in a short, not just the quotable part").
 export function shortsSystemPrompt(s: StudioSettings): string {
+    const w = words(s);
+    return `You choose moments from the ${s.showName} ${w.noun} to post as YouTube Shorts.` +
+        (s.about ? ` The ${w.noun} ${s.about}.` : '') +
+        ` A Short here is one complete idea that someone who has never seen the ${w.episode} can follow from its first ` +
+        'second to its last: it opens on a line that grabs a stranger, unfolds the idea, and ends once it has landed. ' +
+        'It is never a quotable line cut out of what it belongs to. ' +
+        `Never state as fact what a ${w.speaker} offered as belief or experience.` + producerInstructions(s);
+}
+
+// The Shorts picks' system prompt before 2 December 2026, word for word: the comparison job
+// (agent/src/podcast/compareShorts.ts) still asks for "today's picks" with it.
+export function legacyShortsSystemPrompt(s: StudioSettings): string {
     const w = words(s);
     return `You pick moments from the ${s.showName} ${w.noun} for YouTube Shorts.` +
         (s.about ? ` The ${w.noun} ${s.about}.` : '') +

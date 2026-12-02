@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    assColor, DEFAULT_SETTINGS, gradientExpr, notesSystemPrompt, shortsSystemPrompt, StudioSettingsSchema,
+    assColor, DEFAULT_SETTINGS, gradientExpr, legacyShortsSystemPrompt, notesSystemPrompt, shortsSystemPrompt, StudioSettingsSchema,
     thumbnailsSystemPrompt, toStored, transcriptionKeyterms, KEYTERMS_MAX, withDefaults,
 } from './studioSettings';
 
@@ -16,7 +16,9 @@ const LEGACY_THUMBS = "You write the text for YouTube thumbnails for the Soul Wi
 
 test('defaults: prompts are word for word what the Studio always sent', () => {
     assert.equal(notesSystemPrompt(DEFAULT_SETTINGS), LEGACY_NOTES);
-    assert.equal(shortsSystemPrompt(DEFAULT_SETTINGS), LEGACY_SHORTS);
+    assert.equal(legacyShortsSystemPrompt(DEFAULT_SETTINGS), LEGACY_SHORTS);
+    // Since 2 December 2026 the Shorts are whole ideas (lib/shortConcepts.ts).
+    assert.match(shortsSystemPrompt(DEFAULT_SETTINGS), /^You choose moments from the Soul Wisdom Collective podcast to post as YouTube Shorts\. .*one complete idea.*never a quotable line.*what a guest offered as belief/);
     assert.equal(thumbnailsSystemPrompt(DEFAULT_SETTINGS), LEGACY_THUMBS);
 });
 
@@ -45,7 +47,8 @@ test('a meeting: no hosts, meeting wording, extra instructions, no site link', (
     assert.match(notes, /Chapters and hashtags are added automatically/);
     assert.doesNotMatch(notes, /Soul Wisdom|Daniel|guest/);
     assert.match(notes, /Also follow these instructions from the producer:\nList action items with owners\.$/);
-    assert.match(shortsSystemPrompt(s), /Acme Weekly meeting for YouTube Shorts.*never seen the meeting.*what a speaker offered/);
+    assert.match(shortsSystemPrompt(s), /Acme Weekly meeting to post as YouTube Shorts.*never seen the meeting.*what a speaker offered/);
+    assert.match(legacyShortsSystemPrompt(s), /Acme Weekly meeting for YouTube Shorts.*never seen the meeting.*what a speaker offered/);
     assert.match(thumbnailsSystemPrompt(s), /for the Acme Weekly meeting, which covers what the team decided this week\./);
 });
 

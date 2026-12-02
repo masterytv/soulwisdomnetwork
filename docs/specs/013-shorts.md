@@ -1,7 +1,7 @@
 # Spec 013: Shorts
 
 **Date:** 29 September 2026
-**Status:** Built, first real run pending
+**Status:** Built; Claude's picks are whole ideas since 2 December 2026 (below)
 **Related:** `docs/specs/005-podcast-production-pipeline.md` step 14 (Checkpoint E); `docs/specs/010-final-cut.md` (key quote times and words); `docs/specs/012-youtube-upload.md` (the YouTube sign-in)
 
 ## Goal
@@ -152,3 +152,50 @@ On the show notes page, under **Shorts** (`components/studio/shorts.tsx`), after
     it for a fraction of a second at the start), which is what the Studio and many players
     show as the still. Until then, the cover can be chosen by hand in the YouTube app
     (edit the Short → Thumbnail).
+
+## Whole ideas, not quotes (2 December 2026)
+
+**Why.** The Shorts on the channel ran 7 to 31 seconds and often stopped before their point: "The Night He Dreamt an
+Entire Other Lifetime" ends as he starts to tell the dream; "The Difference Between Compassion and Approval" never says
+what the difference is. They were key quotes ticked as they are, and the key quotes are asked to "stand on [their] own
+without context". Claude's picks were scored on "how well it would hold a stranger scrolling past", which favours a
+quip, and guessed their own end times. A Short ended 0.3 s after its last word, under a 0.25 s fade that could clip it.
+Tom: "We want to be able to get the full context in a short, not just the quotable part. We also want to leave some
+space before and after the speaking so it isn't cut off. These shorts should be at least 45 seconds long", and "it can
+go :45 to 2:55 minutes… if the story needs it".
+
+**The trial.** `podcast_shorts.yml` with mode `compare` (`agent/src/podcast/compareShorts.ts`, by hand, read-only on the
+episode) runs the Shorts as made before (key quotes; the old picks, with `legacyShortsSystemPrompt`) beside the whole
+ideas on one episode, from the final cut or, before there is one, from the reviewed transcript and the recording. It
+draws them without headlines, shuffled, onto a page in Storage (`episodes/{id}/shorts-compare/{time}/`) with a score
+form and "Which was which", and emails the link. On "Is There Code Behind Reality?" the key quotes averaged 21 s (18 of
+19 under 45 s); the whole ideas 107 s (51 s to 2:36), every one with its landing inside it. Tom accepted them.
+
+**How a pick is made** (`agent/src/podcast/shortIdeas.ts`, rules in `lib/shortConcepts.ts`, tested):
+
+1. Claude reads the final cut one sentence a line, with each line's time and speaker (the speakers come from the
+   reviewed transcript moved onto the final cut, `speakersOnFinalCut`), and the key quotes as pointers. It picks up to
+   12 ideas of 45 s to 2:55, each a way in, the idea unfolded and its landing, giving the time of the first line in and
+   of the first line after (no guessed end times), the idea in a sentence, its landing line, its opening words and three
+   scores: hook, stands alone, lands. The first sentence has to work cold: a question, a claim or the start of a story,
+   never "And", "But", "So", "Well", "Yeah", a name not given, or a reply to something unheard.
+2. The code snaps each to whole sentences, never back past a change of speaker (`snapConcept`); under 45 s or over
+   2:55 is left out.
+3. Claude reads each again cold, with 40 s before and 25 s after, and keeps, moves or drops it (`reviewListing`,
+   `reviewInstructions`).
+4. The code checks that the landing line is in the Short (`checkLanding`): takes it on to it, or drops it when that is
+   over 2:55. Up to three leading link words or fillers are left out (`trimLeadIn`).
+5. Room around the words, inside the pauses: about 0.6 s before the first and 1.2 s after the last, never into a word
+   outside it (`breathingRoom`). Ranked by the mean of the three scores, then the lowest, none overlapping; ten kept.
+
+Two requests with the notes model; about $0.60 an episode, $0.80 reserved against the daily limit (`shortsPick`).
+
+**In the Studio.** The picks show the idea and where it lands. Ticking a key quote takes the whole idea Claude found
+around it, if it did; otherwise the quote, marked when under 45 s. A short's length is marked under 45 s or over 2:55.
+
+**Drawing.** For every short: the audio fades out only once the last word has ended (`fadesFor`, `renderShort`'s
+`fades`), and the name under the video follows whoever is speaking (`speakerTurns`, `shortAss`'s `speakers`; a turn
+under 1.5 s keeps the name before it).
+
+**Not changed.** The key quotes themselves (they also feed the quote cards and social posts), headlines and titles,
+upload and scheduling.
