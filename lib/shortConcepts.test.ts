@@ -165,3 +165,16 @@ test('trimLeadIn: a Short opens past "And yeah," on the words that carry it, nev
     const plain = snapConcept(WORDS, 10_000, 60_000);
     if (plain.ok) assert.deepEqual(trimLeadIn(WORDS, plain.bounds), plain.bounds);
 });
+
+test('snapConcept: never ends on a false start cut off by the other speaker ("So—")', () => {
+    const words = [...Array.from({ length: 100 }, (_, i) => w(`a${i}${i % 10 === 9 ? '.' : ''}`, i * 500, i * 500 + 400)),
+        w('So—', 50_000, 50_300), w('Right.', 50_600, 50_900, 'Ben')];
+    const r = snapConcept(words, 0, 50_100);
+    assert.ok(r.ok);
+    if (r.ok) assert.equal(r.bounds.speechEndMs, 99 * 500 + 400);
+    // A long unfinished run is kept: better than cutting a long stretch.
+    const long = [...words.slice(0, 95), ...Array.from({ length: 10 }, (_, i) => w(`b${i}`, 47_500 + i * 300, 47_700 + i * 300)), w('Right.', 51_000, 51_300, 'Ben')];
+    const l = snapConcept(long, 0, 50_000);
+    assert.ok(l.ok);
+    if (l.ok) assert.equal(l.bounds.speechEndMs, 47_700 + 9 * 300);
+});
