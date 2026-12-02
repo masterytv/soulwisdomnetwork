@@ -671,3 +671,11 @@ export function clipDrop(axis: TimelineAxis, order: string[], id: string, viewMs
     const at = rest.findIndex(cid => middle(cid) > viewMs);
     return at < 0 ? rest.length : at;
 }
+
+// Where a graphic pinned to the whole video's end (`fromEnd`, the end screen; lib/graphics.ts programmeWindow) is drawn on
+// the timeline, whose length is the whole video's: its last `fromEnd` ms, for its length (Tom, 2 December 2026: an end
+// screen was over the video's last seconds with nothing on V3 to select or remove).
+export function endView(anchor: { fromEnd: number }, durationMs: number, lengthMs: number): { startMs: number; endMs: number } {
+    const startMs = Math.max(0, lengthMs - anchor.fromEnd);
+    return { startMs, endMs: Math.min(lengthMs, startMs + durationMs) };
+}

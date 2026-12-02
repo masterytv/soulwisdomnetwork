@@ -36,7 +36,7 @@ import { Captions, CaptionsOff, Eye, EyeOff, Lock, LockOpen, Volume2, VolumeX } 
 import type { SpokenWord } from '@/lib/showNotes';
 import { keepRanges, keptBounds, MIN_PART_MS, moveSection, sectionAt, sectionsOf, trimSection, type Cut, type KeptRange, type Section } from '@/lib/edit';
 import { fitOnLane } from '@/lib/textLane';
-import { LAYER_MIN_MS, layerKind, layerName, layerSpan, TRACK, type Anchor, type GraphicAnchor, type Layer } from '@/lib/layers';
+import { LAYER_MIN_MS, layerKind, layerName, layerSpan, TRACK, type Anchor, type GraphicAnchor, type GraphicLayer, type Layer } from '@/lib/layers';
 import { HIGHLIGHT_MAX_MS, HIGHLIGHT_MIN_MS } from '@/lib/reframe';
 import { SOUND_TRACK, SOUND_TRACK_LABELS, startTrimMs, type Sound } from '@/lib/audio';
 import { cueTooFast, type Cue } from '@/lib/captions';
@@ -54,7 +54,7 @@ import {
     preciseTime, rangeOf, removedRanges, roundToStep, SNAP_PX, snapMs, speakerBlocks, speakerColors, stepFor, tickLabel,
     ticksBetween, tickText, wordEdges, zoomAround, timelineAxis, dropPosition, type SpeakerBlock, type TimelineAxis,
     playedAxis, pieceEdgeAt, hiddenAt, rippleLimits, rippleTrim, joinMarks, type AxisPiece, type JoinMark,
-    withProgramme, extraAt, teaserEdgeAt, clipDrop, clipSoundView, soundPlace, DRAG_STEP_MS, type ProgrammeClip,
+    withProgramme, endView, extraAt, teaserEdgeAt, clipDrop, clipSoundView, soundPlace, DRAG_STEP_MS, type ProgrammeClip,
 } from '@/lib/timeline';
 import { secondary } from '@/components/studio/ui';
 import { useVideoTime } from '@/components/studio/useVideoTime';
@@ -586,6 +586,8 @@ const iconButton = 'p-0.5 rounded text-gray-400 hover:text-white hover:bg-white/
 
 // A layer being dragged on V2 or V3, or a sound on A2 or A3 (item E7): its whole body moves it, an end trims it.
 type Placed = Layer | Sound;
+// A graphic pinned to the whole video's end (the end screen), not to a moment of the episode.
+const atEnd = (l: Placed): l is GraphicLayer & { anchor: { fromEnd: number } } => 'kind' in l && l.kind === 'graphic' && 'fromEnd' in l.anchor;
 // `view`: where a dragged sound's start is on the timeline, which may be off the episode (spec 022: it then goes onto
 // the clip there).
 interface LayerDrag { id: string; mode: 'move' | 'start' | 'end'; x0: number; base: Placed; draft: Placed; moved: boolean; guide: number | null; view?: number }
@@ -1130,6 +1132,7 @@ export function Timeline({
         e.stopPropagation();
         onSelectLayer?.(l.id);
         if (!(isSound(l) ? onSounds : onLayers)) return;
+        if (atEnd(l)) return;   // the end screen keeps its place at the video's end: selected, never dragged
         e.currentTarget.setPointerCapture(e.pointerId);
         setLayerDrag({ id: l.id, mode, x0: e.clientX, base: l, draft: l, moved: false, guide: null });
     };
@@ -1204,6 +1207,7 @@ export function Timeline({
     };
     const selectedLayerShown: Placed | null = shownLayers.find(l => l.id === selectedLayer) ?? shownSounds.find(s => s.id === selectedLayer) ?? null;
     const selectedBounds = selectedLayerShown ? layerBounds(selectedLayerShown, clips, editedMs) : null;
+    const selectedEnd = selectedLayerShown && atEnd(selectedLayerShown) ? selectedLayerShown : null;
 
     // Where a dragged edge, or the Blade, lands: snapped and kept between heard words, or, with Alt (Option) held or
     // Snap off, exactly where the pointer is on a 10 ms step (within its limits), so a stutter inside one transcribed
@@ -1628,11 +1632,12 @@ export function Timeline({
                         <button onClick={() => onSelect(null)} aria-label="Clear the selection" title="Clear the selection (Esc)" className={`${secondary} px-2 py-0.5 shrink-0`}>×</button>
                     </span>
                 )}
-                {selectedLayerShown && selectedBounds && (
+                {selectedLayerShown && (selectedBounds || selectedEnd) && (
                     <span className="flex items-center gap-2 pl-2 border-l border-studio-line min-w-0">
                         <span className="text-amber-200 truncate min-w-0" title={placedName(selectedLayerShown)}>
                             {isSound(selectedLayerShown) ? (selectedLayerShown.track === SOUND_TRACK.music ? 'Music' : 'Effect') : layerKind(selectedLayerShown)} “{placedName(selectedLayerShown)}”
-                            {' '}{preciseTime(selectedBounds.span.startMs)}–{preciseTime(selectedBounds.span.endMs)} in the edit ({((selectedBounds.span.endMs - selectedBounds.span.startMs) / 1000).toFixed(1)} s)
+                            {selectedBounds ? <>{' '}{preciseTime(selectedBounds.span.startMs)}–{preciseTime(selectedBounds.span.endMs)} in the edit ({((selectedBounds.span.endMs - selectedBounds.span.startMs) / 1000).toFixed(1)} s)</>
+                                : ` over the video's last ${Math.round(selectedLayerShown.durationMs / 1000)} s`}
                         </span>
                         {(isSound(selectedLayerShown) ? onSounds : onLayers) && !layerDrag && (
                             <button onClick={() => {
@@ -1799,6 +1804,23 @@ export function Timeline({
                                 ))}
 
                                 {/* V3 and V2: the layers. Click to select; drag to move; drag an end to trim. */}
+                                {/* A graphic pinned to the whole video's end (the end screen) on V3 over its last seconds:
+                                    click to select it, Delete or Remove takes it off. */}
+                                {shownLayers.map(l => {
+                                    if (!atEnd(l)) return null;
+                                    const v = endView(l.anchor, l.durationMs, lengthMs);
+                                    if (v.endMs < startMs || v.startMs > endMs) return null;
+                                    return (
+                                        <div key={l.id} role="button" tabIndex={-1}
+                                            aria-label={`${layerKind(l)}: ${layerName(l)} over the video's last seconds`}
+                                            title={`${layerName(l)}: over the video's last ${Math.round(l.durationMs / 1000)} s. Click to select; Delete takes it off`}
+                                            onPointerDown={e => onLayerDown(e, l, 'move')}
+                                            className={`absolute rounded-sm bg-amber-400/80 ${overlaysHidden ? 'opacity-30' : ''} ${l.id === selectedLayer ? 'ring-2 ring-white' : ''} cursor-pointer overflow-hidden`}
+                                            style={{ left: x(v.startMs), width: Math.max(4, (v.endMs - v.startMs) * pxPerMs), top: V3_TOP + 3, height: LANE_H - 6 }}>
+                                            <span className="pointer-events-none px-1 text-[11px] leading-[12px] text-black font-medium whitespace-nowrap">{layerName(l)}</span>
+                                        </div>
+                                    );
+                                })}
                                 {shownLayers.map(l => {
                                     const b = layerBounds(l, clips, editedMs);
                                     if (!b || !shown(b.fromMs, b.toMs)) return null;
