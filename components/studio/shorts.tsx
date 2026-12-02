@@ -12,8 +12,9 @@ import { useAutosave } from "@/components/studio/useAutosave";
 import { mmss } from "@/lib/showNotes";
 import {
     DAY_MS, DEFAULT_ASPECT, HEADLINE_MAX_CHARS, publishSlot, QUOTE_MATCH_LOW, renderInputs, sameRender, SHORT_ASPECTS, SHORT_MAX_MS, SHORT_MIN_MS,
-    SHORT_TARGET_MS, SHORT_TITLE_MAX, sideCrop, wordBounds, type ShortAspect, type ShortEdit,
+    SHORT_TITLE_MAX, sideCrop, wordBounds, type ShortAspect, type ShortEdit,
 } from "@/lib/shorts";
+import { CONCEPT_MAX_MS, CONCEPT_MIN_MS } from "@/lib/shortConcepts";
 import { DIRECTION_MAX, isTaken, suggestionToShort, swapIn, type ShortSuggestion } from "@/lib/shortPicks";
 import { ErrorNote } from "@/components/studio/ErrorNote";
 import { studioFetch } from "@/lib/studioClient";
@@ -160,9 +161,13 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
         }
         const q = view?.quotes[index];
         if (!q) return;
+        // A quote is usually the middle of an idea: ticking it takes the whole idea Claude found around it, when it
+        // found one (Find the best moments), else the quote alone, to lengthen by hand.
+        const idea = view?.suggestions.find(s => s.startMs <= q.startMs + 500 && s.endMs >= q.endMs - 500);
         const item: ShortEdit = {
-            id: crypto.randomUUID().slice(0, 8), quoteIndex: index, speaker: q.speaker,
-            startMs: q.startMs, endMs: Math.min(q.endMs, q.startMs + SHORT_MAX_MS), headline: "", title: "", synthetic: false,
+            id: crypto.randomUUID().slice(0, 8), quoteIndex: index, speaker: idea?.speaker ?? q.speaker,
+            startMs: idea?.startMs ?? q.startMs, endMs: idea?.endMs ?? Math.min(q.endMs, q.startMs + SHORT_MAX_MS),
+            headline: "", title: "", synthetic: false,
         };
         update({ ...edits, items: [...edits.items, item] });
         // Saved at once, so its words for trimming come back.
@@ -263,7 +268,7 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
             <p className="text-xs text-gray-400">
                 {working
                     ? view?.job === "render" ? "About a minute a short. This page updates by itself and you get an email." : "This page updates by itself."
-                    : "Tick the key quotes to make into shorts. Click a word to move the nearer end of a short there (20-60 seconds holds viewers best), preview it, then make it: 1080x1920, the episode above large captions with the spoken word in gold."}
+                    : "Find the best moments, then add the ones you want: each is one whole idea of 45 seconds to 2:55, opening on a line that grabs and ending once the idea has landed. Ticking a key quote takes the idea around it when Claude found one. Click a word to move the nearer end of a short there, preview it, then make it: 1080x1920, the episode above large captions with the spoken word in gold."}
             </p>
             <ErrorNote title="Your changes were not saved" message={saveError} />
             {view?.warnings.map(w => <p key={w} className="text-xs text-amber-300">{w}</p>)}
@@ -294,11 +299,11 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
             {!view?.blocker && (
                 <div className="flex flex-col gap-2">
                     <p className="text-sm text-gray-300">
-                        Claude&apos;s picks <span className="text-xs text-gray-400">(the moments it would make into Shorts, best first, each with a score out of 10 and why)</span>
+                        Claude&apos;s picks <span className="text-xs text-gray-400">(whole ideas of 45 seconds to 2:55, best first, each with a score out of 10, the idea and where it lands)</span>
                     </p>
                     <textarea value={direction ?? ""} maxLength={DIRECTION_MAX} rows={2}
                         aria-label="Direction for Claude's picks"
-                        placeholder="Optional: e.g. favour moments about decisions, or keep them under 45 seconds"
+                        placeholder="Optional: e.g. favour moments about decisions, or stories from the guest"
                         disabled={working}
                         onChange={e => setDirection(e.target.value)}
                         className={input} />
@@ -320,6 +325,8 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
                                                     {mmss(s.startMs)}–{mmss(s.endMs)} · {Math.round((s.endMs - s.startMs) / 1000)}s · {s.speaker}
                                                 </p>
                                                 <p className="text-gray-200">&ldquo;{s.hook}&rdquo;</p>
+                                                {s.idea && <p className="text-gray-300">{s.idea}</p>}
+                                                {s.landing && <p className="text-gray-400">Lands on: &ldquo;{s.landing}&rdquo;</p>}
                                                 <p className="text-gray-400">{s.reason}</p>
                                             </div>
                                             <button onClick={() => preview({ id: s.id, startMs: s.startMs, endMs: s.endMs })} className={secondary}>▶ Preview</button>
@@ -368,7 +375,7 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
                                         onChange={() => toggle(i)} className="mt-0.5" aria-label={`Make a short from the quote at ${mmss(q.startMs)}`} />
                                     <div className="flex-1 min-w-0">
                                         <p className="text-gray-400">
-                                            {mmss(q.startMs)} · {q.speaker} · <span className={seconds > SHORT_TARGET_MS / 1000 ? "text-amber-300" : ""}>{seconds}s</span>
+                                            {mmss(q.startMs)} · {q.speaker} · <span className={seconds < CONCEPT_MIN_MS / 1000 ? "text-amber-300" : ""}>{seconds}s</span>
                                             {q.match < QUOTE_MATCH_LOW && <span className="text-amber-300"> · much of it was cut in the edit; preview it</span>}
                                         </p>
                                         <p className="text-gray-200 line-clamp-2" title={q.text}>{q.text}</p>
@@ -462,8 +469,10 @@ function ShortCard({ n, item, view, url, drawnAsIs, saved, working, count, onCha
                     <span className="text-gray-200 font-medium">#{n + 1}</span>
                     <span>{item.speaker}</span>
                     <span>{mmss(item.startMs)}–{mmss(item.endMs)}</span>
-                    <span className={duration > SHORT_TARGET_MS || duration < SHORT_MIN_MS ? "text-amber-300" : "text-gray-300"}>
-                        {Math.round(duration / 1000)}s{duration > SHORT_TARGET_MS ? " (over a minute: fine, but shorter holds viewers)" : duration < SHORT_MIN_MS ? " (too short)" : ""}
+                    <span className={duration > CONCEPT_MAX_MS || duration < CONCEPT_MIN_MS ? "text-amber-300" : "text-gray-300"}>
+                        {Math.round(duration / 1000)}s{duration < SHORT_MIN_MS ? " (too short)"
+                            : duration < CONCEPT_MIN_MS ? " (under 45 s: likely a quote, not a whole idea)"
+                            : duration > CONCEPT_MAX_MS ? " (over 2:55)" : ""}
                     </span>
                     <span className="grow" />
                     <button onClick={onPreview} className={secondary}>▶ Preview</button>

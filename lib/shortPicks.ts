@@ -1,4 +1,9 @@
-// Part B: smarter Shorts picking — Claude reads the final cut and suggests the moments
+// Part B: smarter Shorts picking — Claude reads the final cut and suggests the moments. Since 2 December 2026 the
+// picks are whole ideas (lib/shortConcepts.ts, agent/src/podcast/shortIdeas.ts); the picking below (pickInstructions,
+// snapPick, rankPicks) is what the Studio did before, kept for the comparison job (agent/src/podcast/compareShorts.ts),
+// and the stored suggestions, adding and swapping them in are as they were.
+//
+// Before:
 // that would make the strongest YouTube Shorts, best first, each with a score, a hook and
 // a reason. The producer can give direction, preview each pick, add it as a short, or
 // swap it in for a short already chosen. Ticking key quotes keeps working as before.
@@ -39,6 +44,9 @@ export const ShortSuggestionSchema = z.object({
     score: z.number().int().min(1).max(10),
     hook: z.string().max(200),
     reason: z.string().max(300),
+    // Since 2 December 2026 the picks are whole ideas (lib/shortConcepts.ts): the idea in a sentence, and its landing.
+    idea: z.string().max(300).optional(),
+    landing: z.string().max(300).optional(),
 });
 export type ShortSuggestion = z.infer<typeof ShortSuggestionSchema>;
 

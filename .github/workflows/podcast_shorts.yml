@@ -4,6 +4,8 @@
 # show notes page, or by hand from the Actions tab with the episode ID. With debug_short (a short's number as the
 # Studio lists it, or its id) and mode "render", it makes only that short, timing each step and printing ffmpeg's own
 # detail into the log, and writes nothing to the episode: for finding out why a short will not render.
+# mode "compare" (by hand, on trial): today's Shorts beside Shorts as whole ideas on one episode, drawn for a blind
+# comparison page (agent/src/podcast/compareShorts.ts, lib/shortConcepts.ts); read-only on the episode.
 
 name: Podcast Shorts
 # The episode ID in the run name ties each run to its episode on the Usage page (lib/server/usage.ts).
@@ -16,7 +18,7 @@ on:
         description: 'Episode ID (the Drive file ID in the Podcast Studio URL)'
         required: true
       mode:
-        description: 'titles, render or upload'
+        description: 'titles, render, upload or compare'
         required: true
         default: 'render'
       debug_short:
@@ -55,10 +57,21 @@ jobs:
       run: npm ci
 
     - name: Install ffmpeg
-      if: inputs.mode == 'render'
+      if: inputs.mode == 'render' || inputs.mode == 'compare'
       uses: ./.github/actions/ffmpeg
 
+    - name: Compare Shorts
+      if: inputs.mode == 'compare'
+      env:
+        EPISODE_ID: ${{ inputs.episode_id }}
+        PODCAST_SA_JSON: ${{ secrets.PODCAST_SA_JSON }}
+        ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+      run: npx tsx agent/src/podcast/compareShorts.ts
+
     - name: Make Shorts
+      if: inputs.mode != 'compare'
       env:
         EPISODE_ID: ${{ inputs.episode_id }}
         SHORTS_MODE: ${{ inputs.mode }}
@@ -125,7 +138,7 @@ jobs:
     # stopped, so the Studio offers to try again at once (agent/src/podcast/jobStopped.ts).
     # Never after a debug run, which leaves the episode as it was (and may run beside a real one).
     - name: Mark an unfinished job as stopped
-      if: ${{ (failure() || cancelled()) && inputs.debug_short == '' }}
+      if: ${{ (failure() || cancelled()) && inputs.debug_short == '' && inputs.mode != 'compare' }}
       env:
         EPISODE_ID: ${{ inputs.episode_id }}
         JOB_FIELD: shorts

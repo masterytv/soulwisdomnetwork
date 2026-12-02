@@ -36,7 +36,6 @@ export function shortLayout(a: ShortAspect) {
 }
 
 export const SHORT_MIN_MS = 5_000;
-export const SHORT_TARGET_MS = 60_000;          // shorter holds viewers better
 export const SHORT_MAX_MS = 180_000;            // YouTube counts up to three minutes as a Short
 export const HEADLINE_MAX_CHARS = 60;           // with asterisks
 export const SHORT_TITLE_MAX = 100;
