@@ -61,14 +61,14 @@ test('snapConcept: never back past a change of speaker', () => {
     if (r.ok) assert.equal(r.bounds.speechStartMs, 100 * 500);
 });
 
-test('snapConcept: under 45 s or over three minutes is refused with the reason', () => {
+test('snapConcept: under 45 s or over 2:55 is refused with the reason', () => {
     const short = snapConcept(WORDS, 0, 20_000);
     assert.equal(short.ok, false);
     if (!short.ok) assert.match(short.why, /at least 45 s/);
     const long = Array.from({ length: 500 }, (_, i) => w(`x${i}${i % 10 === 9 ? '.' : ''}`, i * 500, i * 500 + 400));
-    const over = snapConcept(long, 0, 200_000);
+    const over = snapConcept(long, 0, 178_000);
     assert.equal(over.ok, false);
-    if (!over.ok) assert.match(over.why, /over three minutes/);
+    if (!over.ok) assert.match(over.why, /over 2:55/);
     assert.equal(snapConcept(WORDS, 500_000, 600_000).ok, false);
     assert.equal(CONCEPT_MIN_MS, 45_000);
 });

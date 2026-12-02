@@ -6,7 +6,7 @@
 // Claude's picks scored on "how well it would hold a stranger scrolling past"; both favour the quotable line over the
 // idea it belongs to, start 0.12 s before the first word and end 0.3 s after the last, with a 0.25 s fade on top.
 // Here each Short is one idea with its way in, its unfolding and its landing:
-//   1. Claude reads the transcript as sentences (each with its time and speaker) and picks ideas of 45 to 90 seconds,
+//   1. Claude reads the transcript as sentences (each with its time and speaker) and picks ideas of 45 s to 2:55,
 //      giving the times of the first sentence in and the first sentence after (no guessed end times), the idea in one
 //      sentence, its landing line and three scores (hook, stands alone, lands).
 //   2. The code snaps each to whole sentences, never under 45 seconds.
@@ -18,13 +18,12 @@
 import { z } from 'zod';
 import { mmss } from './showNotes';
 import { overlapping } from './shortPicks';
-import { SHORT_MAX_MS } from './shorts';
 import type { TimedWord } from './retime';
 
 export interface SpokenWord extends TimedWord { speaker?: string }
 
 export const CONCEPT_MIN_MS = 45_000;          // Tom: at least 45 seconds
-export const CONCEPT_TARGET_MAX_MS = 90_000;   // asked for; up to two minutes when the idea needs it
+export const CONCEPT_MAX_MS = 175_000;         // Tom: up to 2:55 when the story needs it (YouTube's limit is 3:00)
 export const CONCEPT_ASK = 12;                 // how many ideas Claude is asked for
 export const CONCEPT_COUNT = 10;               // how many are kept after review and ranking
 export const LEAD_MS = 600;                    // room before the first word
@@ -84,7 +83,7 @@ export type Snapped = { startMs: number; endMs: number; speechStartMs: number; s
 
 // A pick snapped to whole sentences with room to breathe: it starts at the start of the sentence its first word is in
 // (never past a change of speaker), and runs on to the end of the sentence its last word is in. `endMs` is the time of
-// the first line NOT in the Short. Returns why not when it is under the minimum, over three minutes or off the end.
+// the first line NOT in the Short. Returns why not when it is under the minimum, over 2:55 or off the end.
 export function snapConcept(words: SpokenWord[], startMs: number, endMs: number, minMs = CONCEPT_MIN_MS):
     { ok: true; bounds: Snapped } | { ok: false; why: string } {
     let first = words.findIndex(w => w.start >= startMs - 50);
@@ -104,7 +103,7 @@ export function snapConcept(words: SpokenWord[], startMs: number, endMs: number,
     const bounds = breathingRoom(words, first, last);
     const len = bounds.endMs - bounds.startMs;
     if (len < minMs) return { ok: false, why: `only ${Math.round(len / 1000)} s (at least ${minMs / 1000} s)` };
-    if (len > SHORT_MAX_MS) return { ok: false, why: `${Math.round(len / 1000)} s, over three minutes` };
+    if (len > CONCEPT_MAX_MS) return { ok: false, why: `${Math.round(len / 1000)} s, over 2:55` };
     return { ok: true, bounds };
 }
 
@@ -134,8 +133,9 @@ export function conceptSystemPrompt(showName: string, about: string): string {
 }
 
 export function conceptInstructions(count: number, direction: string): string {
-    let text = `Find up to ${count} ideas in this conversation that would each make a strong YouTube Short of 45 to 90 seconds ` +
-        '(up to two minutes when the idea truly needs it; never under 45 seconds, never over three minutes).\n\n' +
+    let text = `Find up to ${count} ideas in this conversation that would each make a strong YouTube Short of 45 seconds to 2 minutes 55 ` +
+        'seconds. Take as long as the idea or story needs to be told whole and no longer: many land in 45 to 90 seconds, a ' +
+        'story may need two minutes or more. Never under 45 seconds, never over 2:55.\n\n' +
         'Each Short is one whole idea, in three parts:\n' +
         '1. The way in: the question, situation or claim that makes the idea matter, so that someone who has seen nothing ' +
         'else can follow. Often that is the host\'s question, or the sentence or two before the striking line. Never open on ' +
@@ -192,7 +192,7 @@ export function reviewInstructions(count: number): string {
         'move the start back to the line where the way in begins.\n' +
         '- If it stops before the idea lands, or before the line that lets it settle, move the end on.\n' +
         '- If it runs into a new topic or a new question, move the end back to just before it.\n' +
-        '- Keep it at least 45 seconds and at most three minutes; aim for 45 to 90 seconds.\n' +
+        '- Keep it at least 45 seconds and at most 2 minutes 55 seconds: as long as the idea or story needs, no longer.\n' +
         '- Drop it only if no start and end make it a whole idea a stranger would follow.\n' +
         'Times are line times from the listing: startMs is a line\'s time, endMs the time of the first line after the Short.';
 }
