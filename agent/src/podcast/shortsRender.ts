@@ -28,7 +28,9 @@ export function time(ms: number) {
 
 // `words` are the final cut's words inside the short, times in the final cut; `startMs` is where the short begins.
 // `colors` are the Studio settings' brand colours; by default the gold and deep violet above.
+// `speakers` (times on the source, like the words') shows each speaker's name during their turn instead of one name throughout.
 export function shortAss(o: { headline: string; speaker: string; words: TimedWord[]; startMs: number; durationMs: number; aspect: ShortAspect;
+    speakers?: { speaker: string; startMs: number; endMs: number }[];
     colors?: StudioSettings['colors'] }) {
     const l = shortLayout(o.aspect);
     const gold = o.colors ? assColor(o.colors.accent) : GOLD;
@@ -39,7 +41,13 @@ export function shortAss(o: { headline: string; speaker: string; words: TimedWor
 
     const headline = hookWords(o.headline).map(w => `{\\c${w.gold ? gold : WHITE}}${safe(w.text)}`).join(' ');
     if (headline) add('Headline', 0, o.durationMs, `{\\an5\\pos(${SHORT_WIDTH / 2},${l.headline.centerY})}${headline}`);
-    if (o.speaker) add('Speaker', 0, o.durationMs, `{\\an8\\pos(${SHORT_WIDTH / 2},${l.speakerTop})}${safe(o.speaker).toUpperCase()}`);
+    const name = (who: string) => `{\\an8\\pos(${SHORT_WIDTH / 2},${l.speakerTop})}${safe(who).toUpperCase()}`;
+    if (o.speakers?.length) {
+        for (const t of o.speakers) {
+            const from = Math.max(0, t.startMs - o.startMs), to = Math.min(o.durationMs, t.endMs - o.startMs);
+            if (to > from) add('Speaker', from, to, name(t.speaker));
+        }
+    } else if (o.speaker) add('Speaker', 0, o.durationMs, name(o.speaker));
 
     const shifted = o.words.map(w => ({ text: safe(w.text), start: w.start - o.startMs, end: w.end - o.startMs })).filter(w => w.text);
     for (const chunk of captionChunks(shifted)) {

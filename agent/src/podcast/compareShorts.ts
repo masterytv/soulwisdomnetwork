@@ -24,11 +24,12 @@ import {
 import { PICK_ASK, PICK_COUNT, pickInstructions, pickingTranscript, rankPicks, ShortPicksSchema, snapPick, speakerFor, overlapping } from '../../../lib/shortPicks';
 import {
     CONCEPT_ASK, CONCEPT_COUNT, conceptInstructions, ConceptPicksSchema, ConceptReviewSchema, conceptSystemPrompt,
-    conceptTranscript, fadesFor, rankConcepts, reviewInstructions, reviewListing, shortStats, snapConcept,
-    type RankedConcept, type SpokenWord,
+    checkLanding, conceptTranscript, fadesFor, rankConcepts, reviewInstructions, reviewListing, shortStats, snapConcept,
+    speakersOnFinalCut, speakerTurns, type RankedConcept, type SpokenWord,
 } from '../../../lib/shortConcepts';
 import { shortsSystemPrompt, type StudioSettings } from '../../../lib/studioSettings';
 import type { Episode } from '../../../types/episode';
+import { timeMap } from '../../../lib/retime';
 import type { ShowNotes } from '../../../lib/showNotes';
 import { loadAlert } from './config';
 import { withRetry } from './errors';
@@ -95,16 +96,22 @@ async function claude<T>(client: Anthropic, system: string, user: string, format
 async function source(episode: Episode) {
     const notes: ShowNotes | undefined = episode.notes?.approved ?? episode.notes?.draft ?? episode.notes?.generated;
     if (!notes) throw new Error('The episode has no show notes yet: draft them first');
+    const reviewedPath = episode.review?.reviewedPath;
+    const lines = reviewedPath
+        ? (JSON.parse((await withRetry('Storage download', () => bucket.file(reviewedPath).download()))[0].toString('utf8')) as { lines: ReviewedLine[] }).lines
+        : [];
     if (episode.final?.wordsPath && episode.final.videoPath) {
         const [raw] = await withRetry('Storage download', () => bucket.file(episode.final!.wordsPath!).download());
-        const words = (JSON.parse(raw.toString('utf8')) as { words: SpokenWord[] }).words;
+        let words = (JSON.parse(raw.toString('utf8')) as { words: SpokenWord[] }).words;
+        // The final cut's words take their speakers from the reviewed transcript, moved onto the final cut.
+        if (lines.length && words.length) {
+            const map = timeMap(lines.flatMap(l => l.words), words, words[words.length - 1].end + 1000);
+            words = speakersOnFinalCut(lines, words, map);
+        }
         return { notes, words, videoPath: episode.final.videoPath, quotes: episode.final.quotes ?? [], timeline: 'the final cut' };
     }
-    const reviewedPath = episode.review?.reviewedPath;
     const videoPath = episode.media?.sourcePath ?? episode.media?.proxyPath;
-    if (!reviewedPath || !videoPath) throw new Error('The episode has neither a final cut nor an accepted transcript and recording');
-    const [raw] = await withRetry('Storage download', () => bucket.file(reviewedPath).download());
-    const lines = (JSON.parse(raw.toString('utf8')) as { lines: ReviewedLine[] }).lines;
+    if (!lines.length || !videoPath) throw new Error('The episode has neither a final cut nor an accepted transcript and recording');
     const words: SpokenWord[] = lines.flatMap(l => l.words.map(w => ({ text: w.text, start: w.start, end: w.end, speaker: l.name })))
         .sort((a, b) => a.start - b.start);
     return { notes, words, videoPath, quotes: notes.quotes.map(q => ({ ...q })), timeline: 'the recording (no final cut yet)' };
@@ -162,7 +169,7 @@ async function main() {
     console.log(`  Ideas: ${first.out.picks.length} picked, ${firstSnapped.length} at 45 s or more`);
     const review = await claude<{ reviews: { short: number; verdict: 'keep' | 'moved' | 'drop'; startMs: number; endMs: number; note: string }[] }>(
         client, system,
-        heading + reviewListing(words, firstSnapped) + '\n\n' + reviewInstructions(firstSnapped.length),
+        heading + reviewListing(words, firstSnapped.map(s => ({ ...s, landing: s.pick.landing }))) + '\n\n' + reviewInstructions(firstSnapped.length),
         ConceptReviewSchema, 'the second read');
     usd += review.usd;
     const reviewed = firstSnapped.map((s, i) => {
@@ -175,9 +182,14 @@ async function main() {
             else rejected.push(`"${s.pick.concept}": the second read's ends did not fit (${again.why}); kept as first picked`);
         }
         const p = s.pick;
+        // The landing must be in the Short: taken on to it, or dropped when that is over 2:55.
+        const landed = checkLanding(words, bounds, p.landing);
+        if (!landed.ok) { rejected.push(`"${p.concept}": ${landed.why}`); return null; }
+        bounds = landed.bounds;
+        const landingNote = landed.note ? ` Landing check: ${landed.note}.` : '';
         return {
             ...bounds, speaker: speakerFor(quotes, bounds.startMs, bounds.endMs, p.speaker), concept: p.concept, wayIn: p.wayIn,
-            landing: p.landing, hook: p.hook, reason: p.reason, review: r ? `${r.verdict}: ${r.note}` : 'not reviewed',
+            landing: p.landing, hook: p.hook, reason: p.reason, review: (r ? `${r.verdict}: ${r.note}` : 'not reviewed') + landingNote,
             hookScore: p.hookScore, standsAloneScore: p.standsAloneScore, landsScore: p.landsScore,
         };
     }).filter((p): p is NonNullable<typeof p> => !!p);
@@ -191,6 +203,12 @@ async function main() {
         },
     }));
     console.log(`  Ideas: ${ideaShorts.length} kept; Claude cost $${usd.toFixed(2)}`);
+
+    // Everyone who speaks in each, in turn ("Tom Wood & Daniel Endy"), for the page.
+    for (const c of [...quoteShorts, ...pickShorts, ...ideaShorts]) {
+        const names = [...new Set(speakerTurns(words, c.startMs, c.endMs).map(t => t.speaker))];
+        if (names.length) c.speaker = names.join(' & ');
+    }
 
     // What is drawn: each top idea, with today's Short of the same moment beside it, then today's best.
     const toDraw: Candidate[] = [];
@@ -230,7 +248,11 @@ async function main() {
     for (const c of order) {
         const durationMs = c.endMs - c.startMs;
         const ass = path.join(workDir, `${c.kind}-${c.n}.ass`);
-        fs.writeFileSync(ass, shortAss({ headline: '', speaker: c.speaker, words: wordsBetween(words, c.startMs, c.endMs), startMs: c.startMs, durationMs, aspect, colors: settings.colors }));
+        // Every Short, old and new, shows each speaker's name in their turn, so only where it is cut differs.
+        fs.writeFileSync(ass, shortAss({
+            headline: '', speaker: c.speaker, speakers: speakerTurns(words, c.startMs, c.endMs), words: wordsBetween(words, c.startMs, c.endMs),
+            startMs: c.startMs, durationMs, aspect, colors: settings.colors,
+        }));
         const local = path.join(workDir, `${c.kind}-${c.n}.mp4`);
         console.log(`  🎬 ${c.label} (${c.kind} ${c.n}, ${mmssOf(c.startMs)}, ${secs(c)} s)`);
         try {

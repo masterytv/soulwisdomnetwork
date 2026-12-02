@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { mmss } from './showNotes';
 import { overlapping } from './shortPicks';
 import type { TimedWord } from './retime';
+import { isFiller } from './fillers';
 
 export interface SpokenWord extends TimedWord { speaker?: string }
 
@@ -173,12 +174,13 @@ export const ConceptReviewSchema = z.object({
 export const REVIEW_BEFORE_MS = 40_000;
 export const REVIEW_AFTER_MS = 25_000;
 
-export function reviewListing(words: SpokenWord[], shorts: { startMs: number; endMs: number }[]): string {
+export function reviewListing(words: SpokenWord[], shorts: { startMs: number; endMs: number; landing?: string }[]): string {
     return shorts.map((s, n) => {
         const part = (from: number, to: number) => conceptTranscript(words.filter(w => w.start >= from - 50 && w.start < to - 50));
         const before = part(s.startMs - REVIEW_BEFORE_MS, s.startMs);
         const after = part(s.endMs, s.endMs + REVIEW_AFTER_MS);
         return `Short ${n + 1} (${Math.round((s.endMs - s.startMs) / 1000)} s, startMs ${s.startMs}, endMs ${s.endMs})\n` +
+            (s.landing ? `Where it should land: "${s.landing}"\n` : '') +
             `-- before it (not in the Short) --\n${before || '(the start of the conversation)'}\n` +
             `-- THE SHORT --\n${part(s.startMs, s.endMs)}\n` +
             `-- after it (not in the Short) --\n${after || '(the end of the conversation)'}`;
@@ -190,9 +192,12 @@ export function reviewInstructions(count: number): string {
         'as a stranger scrolling past who has seen nothing else, then check it against what is around it:\n' +
         '- If its opening depends on something said before it (a pronoun, "so", an answer to a question we do not hear), ' +
         'move the start back to the line where the way in begins.\n' +
-        '- If it stops before the idea lands, or before the line that lets it settle, move the end on.\n' +
+        '- If it stops before the idea lands, or before the line that lets it settle, move the end on. Its landing line must ' +
+        'be inside the Short: a Short that stops before its payoff is worse than none.\n' +
         '- If it runs into a new topic or a new question, move the end back to just before it.\n' +
         '- Keep it at least 45 seconds and at most 2 minutes 55 seconds: as long as the idea or story needs, no longer.\n' +
+        '- If taking it on to its landing would put it over 2:55, start it later (a later way in that still sets the idea up) ' +
+        'and if that cannot work, drop it. Never keep a Short whose landing is outside it.\n' +
         '- Drop it only if no start and end make it a whole idea a stranger would follow.\n' +
         'Times are line times from the listing: startMs is a line\'s time, endMs the time of the first line after the Short.';
 }
@@ -237,4 +242,81 @@ export function shortStats(words: SpokenWord[], shorts: { startMs: number; endMs
         startsPointingBack: spoken.filter(ws => ws.length && POINTS_BACK.test(ws[0].text.replace(/^["“'‘(]+/, ''))).length,
         endsMidSentence: spoken.filter(ws => ws.length && !endsSentence(ws[ws.length - 1])).length,
     };
+}
+
+// ─── The landing must be in the Short ───────────────────────────────────────
+// Claude names the line where each idea lands; a Short whose landing falls outside it stops before its point (the DMT
+// laser story of the first trial, 2 December 2026, ended just before "he saw code"). The code finds that line in the
+// transcript and takes the Short on to it, or drops the Short when that would put it over 2:55.
+
+const tok = (s: string) => s.toLowerCase().replace(/[^a-z0-9']+/g, '');
+
+// The words of `landing` in the transcript: the stretch whose words match it best in order (fillers left out on both
+// sides), at least 70% of them, among the words from `fromMs` to `toMs` (a phrase can come up twice in an episode).
+// Null when it is not there.
+export function findLanding(words: TimedWord[], landing: string, fromMs = 0, toMs = Infinity): { first: number; last: number } | null {
+    const want = landing.split(/\s+/).map(tok).filter(t => t && !isFiller(t));
+    if (!want.length) return null;
+    const have: { t: string; i: number }[] = [];
+    words.forEach((w, i) => { const t = tok(w.text); if (t && !isFiller(t) && w.start >= fromMs && w.start < toMs) have.push({ t, i }); });
+    let best = { score: 0, at: -1 };
+    for (let s = 0; s + want.length <= have.length; s++) {
+        if (have[s].t !== want[0] && have[s + want.length - 1].t !== want[want.length - 1]) continue;
+        let score = 0;
+        for (let j = 0; j < want.length; j++) if (have[s + j].t === want[j]) score++;
+        if (score > best.score) best = { score, at: s };
+    }
+    if (best.at < 0 || best.score / want.length < 0.7) return null;
+    return { first: have[best.at].i, last: have[best.at + want.length - 1].i };
+}
+
+export function checkLanding(words: SpokenWord[], b: Snapped, landing: string):
+    { ok: true; bounds: Snapped; note: string } | { ok: false; why: string } {
+    // Somewhere from a minute before it to half a minute past the furthest 2:55 could reach, so a landing just out of
+    // reach is found (and the Short dropped) rather than missed.
+    const found = findLanding(words, landing, b.speechStartMs - 60_000, b.speechStartMs + CONCEPT_MAX_MS + 30_000);
+    if (!found) return { ok: true, bounds: b, note: 'its landing line was not found word for word, so it could not be checked' };
+    if (words[found.first].start < b.speechStartMs - 50) return { ok: false, why: 'its landing comes before it starts' };
+    if (words[found.last].end <= b.speechEndMs + 50) return { ok: true, bounds: b, note: '' };
+    const longer = snapConcept(words, b.speechStartMs, words[found.last].start + 51);
+    if (!longer.ok) return { ok: false, why: `it stops before its landing, and taking it on to the landing makes it ${longer.why}` };
+    return { ok: true, bounds: longer.bounds, note: 'taken on to its landing' };
+}
+
+// ─── Who is speaking ────────────────────────────────────────────────────────
+// The name under the video follows the speaker, so a Short where Tom asks and Daniel answers shows each name in turn.
+// A turn under TURN_MIN_MS ("Yeah.", "Right.") keeps the name before it, so the name does not flicker.
+
+export const TURN_MIN_MS = 1500;
+
+export function speakerTurns(words: SpokenWord[], startMs: number, endMs: number): { speaker: string; startMs: number; endMs: number }[] {
+    const inside = words.filter(w => w.start >= startMs - 50 && w.start < endMs && w.text.trim() && w.speaker);
+    const runs: { speaker: string; first: number; last: number }[] = [];
+    for (const w of inside) {
+        const run = runs[runs.length - 1];
+        if (run && run.speaker === w.speaker) run.last = w.end;
+        else runs.push({ speaker: w.speaker!, first: w.start, last: w.end });
+    }
+    const kept: { speaker: string; first: number }[] = [];
+    for (const r of runs) {
+        if (kept.length && r.last - r.first < TURN_MIN_MS) continue;
+        if (kept.length && kept[kept.length - 1].speaker === r.speaker) continue;
+        kept.push({ speaker: r.speaker, first: r.first });
+    }
+    return kept.map((k, i) => ({
+        speaker: k.speaker,
+        startMs: i === 0 ? startMs : Math.round(k.first),
+        endMs: i + 1 < kept.length ? Math.round(kept[i + 1].first) : endMs,
+    }));
+}
+
+// The final cut's words have no speakers; each takes the speaker of the reviewed transcript's line whose start falls
+// last at or before it once moved onto the final cut (lib/retime.ts timeMap).
+export function speakersOnFinalCut(lines: { name: string; start: number; words: TimedWord[] }[], finalWords: TimedWord[], map: { at(ms: number): number }): SpokenWord[] {
+    const turns = lines.filter(l => l.words.length).map(l => ({ name: l.name, at: map.at(l.start) })).sort((a, b) => a.at - b.at);
+    let k = 0;
+    return finalWords.map(w => {
+        while (k + 1 < turns.length && turns[k + 1].at <= w.start + 50) k++;
+        return { ...w, speaker: turns.length && turns[k].at <= w.start + 50 ? turns[k].name : undefined };
+    });
 }

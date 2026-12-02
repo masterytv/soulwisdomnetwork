@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    breathingRoom, CONCEPT_MIN_MS, conceptTranscript, fadesFor, LEAD_MS, rankConcepts, reviewListing, shortStats, snapConcept,
+    breathingRoom, checkLanding, CONCEPT_MIN_MS, conceptTranscript, fadesFor, findLanding, LEAD_MS, rankConcepts, reviewListing, shortStats, snapConcept,
+    speakersOnFinalCut, speakerTurns, type Snapped,
     TAIL_MS, type SpokenWord,
 } from './shortConcepts';
 
@@ -98,4 +99,53 @@ test('shortStats: length, under 45 s, opening on a word that points back, ending
     const words = [w('So', 0, 300), w('it', 400, 600), w('was.', 700, 900), w('The', 50_000, 50_300), w('end', 50_400, 50_700)];
     const s = shortStats(words, [{ startMs: 0, endMs: 1000 }, { startMs: 49_900, endMs: 100_000 }]);
     assert.deepEqual(s, { count: 2, meanSeconds: 26, minSeconds: 1, maxSeconds: 50, under45: 1, startsPointingBack: 1, endsMidSentence: 1 });
+});
+
+test('findLanding: the best match in order, fillers aside, near the Short', () => {
+    const words = [w('He', 0, 100), w('looked.', 200, 300), w('And', 400, 500), w('um', 600, 700), w('he', 800, 900), w('saw', 1000, 1100), w('code.', 1200, 1300)];
+    assert.deepEqual(findLanding(words, 'and he saw code'), { first: 2, last: 6 });
+    assert.deepEqual(findLanding(words, 'And when he saw code.'), null);          // 4 of 5 in order does not line up from its first word
+    assert.equal(findLanding(words, 'nothing like this at all'), null);
+    assert.equal(findLanding(words, 'and he saw code', 2000), null);            // outside the range searched
+});
+
+test('checkLanding: inside is fine, just past is taken on to it, too far is dropped, before it starts is dropped', () => {
+    const snap = (from: number, to: number) => { const r = snapConcept(WORDS, from, to); assert.ok(r.ok); return (r as { bounds: Snapped }).bounds; };
+    const b = snap(10_000, 60_000);                                              // words 20-119
+    assert.deepEqual(checkLanding(WORDS, b, 'w110 w111 w112 w113'), { ok: true, bounds: b, note: '' });
+    const on = checkLanding(WORDS, b, 'w130 w131 w132 w133');
+    assert.ok(on.ok);
+    if (on.ok) { assert.equal(on.bounds.speechEndMs, 139 * 500 + 400); assert.equal(on.note, 'taken on to its landing'); }
+    const long = Array.from({ length: 500 }, (_, i) => w(`x${i}${i % 10 === 9 ? '.' : ''}`, i * 500, i * 500 + 400));
+    const lb = snapConcept(long, 0, 100_000);
+    assert.ok(lb.ok);
+    if (lb.ok) {
+        const far = checkLanding(long, lb.bounds, 'x348 x349 x350 x351');
+        assert.equal(far.ok, false);
+        if (!far.ok) assert.match(far.why, /over 2:55/);
+    }
+    const early = checkLanding(WORDS, snap(30_000, 80_000), 'w30 w31 w32 w33');
+    assert.equal(early.ok, false);
+    const missing = checkLanding(WORDS, b, 'not said anywhere at all');
+    assert.ok(missing.ok);
+    if (missing.ok) assert.match(missing.note, /not found/);
+});
+
+test('speakerTurns: each speaker in turn, short interjections keep the name before', () => {
+    const words = [w('Why', 0, 400, 'Tom'), w('is', 500, 900, 'Tom'), w('that?', 1000, 1600, 'Tom'),
+        w('Because', 2000, 2500, 'Dan'), w('it', 2600, 3000, 'Dan'), w('was.', 3100, 4000, 'Dan'),
+        w('Yeah.', 4100, 4400, 'Tom'), w('And', 4500, 5000, 'Dan'), w('then', 5100, 7000, 'Dan')];
+    assert.deepEqual(speakerTurns(words, -500, 8000), [
+        { speaker: 'Tom', startMs: -500, endMs: 2000 },
+        { speaker: 'Dan', startMs: 2000, endMs: 8000 },
+    ]);
+    assert.deepEqual(speakerTurns([w('a', 0, 100)], 0, 500), [{ speaker: 'Ana', startMs: 0, endMs: 500 }]);
+    assert.deepEqual(speakerTurns([{ text: 'a', start: 0, end: 100 }], 0, 500), []);
+});
+
+test('speakersOnFinalCut: each final word takes the speaker of the line moved onto the final cut', () => {
+    const lines = [{ name: 'Tom', start: 0, words: [w('a', 0, 100)] }, { name: 'Dan', start: 10_000, words: [w('b', 10_000, 10_100)] }];
+    const shifted = { at: (ms: number) => ms + 5000 };                          // an intro of 5 s before the episode
+    const out = speakersOnFinalCut(lines, [w('intro', 1000, 1200), w('a', 5000, 5100), w('b', 15_000, 15_100)], shifted);
+    assert.deepEqual(out.map(x => x.speaker), [undefined, 'Tom', 'Dan']);
 });
