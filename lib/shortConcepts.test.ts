@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     breathingRoom, checkLanding, CONCEPT_MIN_MS, conceptTranscript, fadesFor, findLanding, LEAD_MS, rankConcepts, reviewListing, shortStats, snapConcept,
-    speakersOnFinalCut, speakerTurns, type Snapped,
+    speakersOnFinalCut, speakerTurns, trimLeadIn, type Snapped,
     TAIL_MS, type SpokenWord,
 } from './shortConcepts';
 
@@ -148,4 +148,20 @@ test('speakersOnFinalCut: each final word takes the speaker of the line moved on
     const shifted = { at: (ms: number) => ms + 5000 };                          // an intro of 5 s before the episode
     const out = speakersOnFinalCut(lines, [w('intro', 1000, 1200), w('a', 5000, 5100), w('b', 15_000, 15_100)], shifted);
     assert.deepEqual(out.map(x => x.speaker), [undefined, 'Tom', 'Dan']);
+});
+
+test('trimLeadIn: a Short opens past "And yeah," on the words that carry it, never under 45 s', () => {
+    const words = [w('Before.', 0, 400), w('And', 1000, 1200), w('yeah,', 1300, 1500), w('Dean', 1600, 1900),
+        ...Array.from({ length: 100 }, (_, i) => w(`x${i}${i === 99 ? '.' : ''}`, 2000 + i * 500, 2000 + i * 500 + 400))];
+    const r = snapConcept(words, 1000, 60_000);
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    assert.equal(r.bounds.speechStartMs, 1000);
+    const t = trimLeadIn(words, r.bounds);
+    assert.equal(t.speechStartMs, 1600);
+    assert.equal(t.startMs, 1500 + 80);                         // room, but none of "yeah,"
+    assert.equal(t.endMs, r.bounds.endMs);
+    assert.deepEqual(trimLeadIn(words, r.bounds, 100_000), r.bounds); // would fall under the minimum: left as it was
+    const plain = snapConcept(WORDS, 10_000, 60_000);
+    if (plain.ok) assert.deepEqual(trimLeadIn(WORDS, plain.bounds), plain.bounds);
 });

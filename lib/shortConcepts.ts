@@ -126,13 +126,6 @@ export const ConceptPicksSchema = z.object({
 });
 export type ConceptPick = z.infer<typeof ConceptPicksSchema>['picks'][number];
 
-export function conceptSystemPrompt(showName: string, about: string): string {
-    return `You choose moments from the ${showName} podcast to post as YouTube Shorts.` +
-        (about ? ` The podcast ${about}.` : '') +
-        ' A Short here is one complete idea a stranger can follow from its first second to its last: never a quotable line ' +
-        'cut out of what it belongs to. Never state as fact what a speaker offered as belief or experience.';
-}
-
 export function conceptInstructions(count: number, direction: string): string {
     let text = `Find up to ${count} ideas in this conversation that would each make a strong YouTube Short of 45 seconds to 2 minutes 55 ` +
         'seconds. Take as long as the idea or story needs to be told whole and no longer: many land in 45 to 90 seconds, a ' +
@@ -145,9 +138,11 @@ export function conceptInstructions(count: number, direction: string): string {
         '2. The idea as the speaker unfolds it: the story, reasoning or example, not only the conclusion.\n' +
         '3. The landing: the line where the idea lands, then the sentence or two that let it settle. Never stop before the ' +
         'point is made, in the middle of a story, or on a question whose answer comes later.\n\n' +
-        'The first seconds still have to make a stranger stay: prefer a way in that is itself gripping (a question, a ' +
-        'surprising claim, the start of a story). If the most quotable line is in the middle, keep the build-up: it is what ' +
-        'makes the line land. The key quotes mark strong lines; many are the landing of an idea, so look for where that idea ' +
+        'The first sentence has to work cold, because a stranger decides in two seconds whether to stay: open on a question, ' +
+        'a surprising claim or the first line of a story. Never open on a link word or filler ("And", "But", "So", "Well", ' +
+        '"Yeah", "Anyway", "All of that aside"), on a name the viewer has not been given ("Dean is…"), or on a reply to ' +
+        'something we do not hear. If the way in starts badly, start one sentence later where it still sets the idea up. ' +
+        'If the most quotable line is in the middle, keep the build-up: it is what makes the line land. The key quotes mark strong lines; many are the landing of an idea, so look for where that idea ' +
         'begins.\n\n' +
         'Times: every transcript line starts with its time in milliseconds. startMs is the time of the line where the way in ' +
         'starts; endMs is the time of the first line AFTER the Short, the line it stops before (if it runs to the end of the ' +
@@ -192,6 +187,11 @@ export function reviewInstructions(count: number): string {
         'as a stranger scrolling past who has seen nothing else, then check it against what is around it:\n' +
         '- If its opening depends on something said before it (a pronoun, "so", an answer to a question we do not hear), ' +
         'move the start back to the line where the way in begins.\n' +
+        '- Its first sentence must work cold: a question, a surprising claim or the first line of a story. If it opens on a ' +
+        'link word or filler ("And", "But", "So", "Well", "Yeah", "All of that aside"), on a name the viewer has not been ' +
+        'given, or on a ramble before the point, move the start to the first sentence that grabs and still sets the idea up.\n' +
+        '- Cut nothing from the middle (a Short is one stretch), but if an aside near the start or end adds nothing, move ' +
+        'that end past it.\n' +
         '- If it stops before the idea lands, or before the line that lets it settle, move the end on. Its landing line must ' +
         'be inside the Short: a Short that stops before its payoff is worse than none.\n' +
         '- If it runs into a new topic or a new question, move the end back to just before it.\n' +
@@ -319,4 +319,24 @@ export function speakersOnFinalCut(lines: { name: string; start: number; words: 
         while (k + 1 < turns.length && turns[k + 1].at <= w.start + 50) k++;
         return { ...w, speaker: turns.length && turns[k].at <= w.start + 50 ? turns[k].name : undefined };
     });
+}
+
+// ─── The first words ────────────────────────────────────────────────────────
+// A Short never opens on a link word or filler ("And yeah, Dean is…" opens on "Dean is…"): up to three such words at
+// its start are left out, when the sentence goes on after them and the Short stays at least 45 s.
+
+const LEAD_IN = new Set(['and', 'but', 'so', 'well', 'yeah', 'yes', 'um', 'uh', 'uhm', 'umm', 'okay', 'ok', 'oh', 'anyway', 'anyways', 'right']);
+
+export function trimLeadIn(words: SpokenWord[], b: Snapped, minMs = CONCEPT_MIN_MS): Snapped {
+    let first = words.findIndex(w => w.start >= b.speechStartMs - 1 && w.text.trim());
+    if (first < 0) return b;
+    let last = first;
+    while (last + 1 < words.length && words[last + 1].start < b.speechEndMs) last++;
+    let n = 0;
+    while (n < 3 && first < last && LEAD_IN.has(tok(words[first].text)) && !endsSentence(words[first]) &&
+        (words[first + 1].speaker ?? '') === (words[first].speaker ?? '')) { first++; n++; }
+    if (!n) return b;
+    const room = breathingRoom(words, first, last);
+    const bounds = { ...room, endMs: b.endMs, speechEndMs: b.speechEndMs };
+    return bounds.endMs - bounds.startMs >= minMs ? bounds : b;
 }

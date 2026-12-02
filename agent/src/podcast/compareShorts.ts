@@ -22,12 +22,8 @@ import {
     aspectRatio, DEFAULT_ASPECT, SHORT_HEIGHT, SHORT_WIDTH, shortLayout, wordsBetween, type ShortAspect,
 } from '../../../lib/shorts';
 import { PICK_ASK, PICK_COUNT, pickInstructions, pickingTranscript, rankPicks, ShortPicksSchema, snapPick, speakerFor, overlapping } from '../../../lib/shortPicks';
-import {
-    CONCEPT_ASK, CONCEPT_COUNT, conceptInstructions, ConceptPicksSchema, ConceptReviewSchema, conceptSystemPrompt,
-    checkLanding, conceptTranscript, fadesFor, rankConcepts, reviewInstructions, reviewListing, shortStats, snapConcept,
-    speakersOnFinalCut, speakerTurns, type RankedConcept, type SpokenWord,
-} from '../../../lib/shortConcepts';
-import { shortsSystemPrompt, type StudioSettings } from '../../../lib/studioSettings';
+import { fadesFor, shortStats, speakersOnFinalCut, speakerTurns, type SpokenWord } from '../../../lib/shortConcepts';
+import { legacyShortsSystemPrompt, shortsSystemPrompt, type StudioSettings } from '../../../lib/studioSettings';
 import type { Episode } from '../../../types/episode';
 import { timeMap } from '../../../lib/retime';
 import type { ShowNotes } from '../../../lib/showNotes';
@@ -36,6 +32,7 @@ import { withRetry } from './errors';
 import { renderShort, shortBackground } from './media';
 import { claudeUsd, priceOf } from './claudeCost';
 import { NOTES_EFFORT, NOTES_MODEL, type ReviewedLine } from './notesDraft';
+import { findIdeas } from './shortIdeas';
 import { sendEmail } from './notify';
 import { loadSettings, storageBucket } from './settings';
 import { FONTS_DIR, LOGO, shortAss } from './shortsRender';
@@ -125,7 +122,6 @@ async function main() {
     const client = new Anthropic({ apiKey: required('ANTHROPIC_API_KEY') });
     const title = notes.titles[notes.chosenTitle] ?? episode.title;
     const heading = `Episode: ${title}\n\nSummary:\n${notes.summary}\n\n`;
-    const quoteList = quotes.length ? 'Key quotes from the show notes:\n' + quotes.map(q => `[${q.startMs}ms] ${q.speaker}: ${q.text}`).join('\n') + '\n\n' : '';
     console.log(`📼 ${title}: ${words.length} words on ${timeline}, ${quotes.length} key quotes`);
     let usd = 0;
     const text = (c: { startMs: number; endMs: number }) => wordsBetween(words, c.startMs, c.endMs).map(w => w.text).join(' ');
@@ -139,7 +135,7 @@ async function main() {
 
     // Today: Claude's picks, as the Studio asks for them.
     const old = await claude<{ picks: { startMs: number; endMs: number; score: number; speaker: string; hook: string; reason: string }[] }>(
-        client, shortsSystemPrompt(settings),
+        client, legacyShortsSystemPrompt(settings),
         heading + (quotes.length ? 'Key quotes, to tell who is speaking:\n' + quotes.map(q => `[${q.startMs}ms] ${q.speaker}: ${q.text}`).join('\n') + '\n\n' : '') +
         `The final cut, each line starting with its time in milliseconds:\n${pickingTranscript(words)}\n\n` + pickInstructions(PICK_ASK, ''),
         ShortPicksSchema, 'today\'s picks');
@@ -154,46 +150,10 @@ async function main() {
     }));
     console.log(`  Today's picks: ${old.out.picks.length} asked, ${pickShorts.length} kept`);
 
-    // New: whole ideas, then read again cold.
-    const system = conceptSystemPrompt(settings.showName, settings.about);
-    const first = await claude<{ picks: import('../../../lib/shortConcepts').ConceptPick[] }>(client, system,
-        heading + quoteList + `The conversation, one sentence a line, each starting with its time in milliseconds:\n${conceptTranscript(words)}\n\n` +
-        conceptInstructions(CONCEPT_ASK, ''), ConceptPicksSchema, 'the ideas');
-    usd += first.usd;
-    const rejected: string[] = [];
-    const firstSnapped = first.out.picks.map(p => {
-        const s = snapConcept(words, p.startMs, p.endMs);
-        if (!s.ok) { rejected.push(`"${p.concept}": ${s.why} (first pass)`); return null; }
-        return { pick: p, ...s.bounds };
-    }).filter((p): p is NonNullable<typeof p> => !!p);
-    console.log(`  Ideas: ${first.out.picks.length} picked, ${firstSnapped.length} at 45 s or more`);
-    const review = await claude<{ reviews: { short: number; verdict: 'keep' | 'moved' | 'drop'; startMs: number; endMs: number; note: string }[] }>(
-        client, system,
-        heading + reviewListing(words, firstSnapped.map(s => ({ ...s, landing: s.pick.landing }))) + '\n\n' + reviewInstructions(firstSnapped.length),
-        ConceptReviewSchema, 'the second read');
-    usd += review.usd;
-    const reviewed = firstSnapped.map((s, i) => {
-        const r = review.out.reviews.find(x => x.short === i + 1);
-        if (r?.verdict === 'drop') { rejected.push(`"${s.pick.concept}": dropped on the second read: ${r.note}`); return null; }
-        let bounds = { startMs: s.startMs, endMs: s.endMs, speechStartMs: s.speechStartMs, speechEndMs: s.speechEndMs };
-        if (r?.verdict === 'moved') {
-            const again = snapConcept(words, r.startMs, r.endMs);
-            if (again.ok) bounds = again.bounds;
-            else rejected.push(`"${s.pick.concept}": the second read's ends did not fit (${again.why}); kept as first picked`);
-        }
-        const p = s.pick;
-        // The landing must be in the Short: taken on to it, or dropped when that is over 2:55.
-        const landed = checkLanding(words, bounds, p.landing);
-        if (!landed.ok) { rejected.push(`"${p.concept}": ${landed.why}`); return null; }
-        bounds = landed.bounds;
-        const landingNote = landed.note ? ` Landing check: ${landed.note}.` : '';
-        return {
-            ...bounds, speaker: speakerFor(quotes, bounds.startMs, bounds.endMs, p.speaker), concept: p.concept, wayIn: p.wayIn,
-            landing: p.landing, hook: p.hook, reason: p.reason, review: (r ? `${r.verdict}: ${r.note}` : 'not reviewed') + landingNote,
-            hookScore: p.hookScore, standsAloneScore: p.standsAloneScore, landsScore: p.landsScore,
-        };
-    }).filter((p): p is NonNullable<typeof p> => !!p);
-    const ideas: RankedConcept[] = rankConcepts(reviewed, CONCEPT_COUNT);
+    // New: whole ideas, then read again cold (shortIdeas.ts, as "Find the best moments" does it).
+    const found = await findIdeas(client, { words, quotes, heading, system: shortsSystemPrompt(settings) });
+    usd += found.usd;
+    const { ideas, rejected } = found;
     const ideaShorts: Candidate[] = ideas.map((p, i) => ({
         kind: 'ideas' as const, n: i + 1, startMs: p.startMs, endMs: p.endMs, speaker: p.speaker, text: text(p),
         fades: fadesFor(p),
@@ -202,7 +162,6 @@ async function main() {
             idea: p.concept, 'way in': p.wayIn, landing: p.landing, reason: p.reason, 'second read': p.review,
         },
     }));
-    console.log(`  Ideas: ${ideaShorts.length} kept; Claude cost $${usd.toFixed(2)}`);
 
     // Everyone who speaks in each, in turn ("Tom Wood & Daniel Endy"), for the page.
     for (const c of [...quoteShorts, ...pickShorts, ...ideaShorts]) {
