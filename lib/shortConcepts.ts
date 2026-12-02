@@ -33,6 +33,7 @@ export const GUARD_MS = 80;                    // never closer than this to a wo
 const SENTENCE_END = /[.?!]["”’)]*$/;
 const BACK_LIMIT = 60;                         // words looked back for a sentence's start
 const ON_LIMIT = 80;                           // words looked on for a sentence's end
+const DANGLING_MAX = 6;                        // words of an unfinished sentence left off the end
 
 export const endsSentence = (w: TimedWord) => SENTENCE_END.test(w.text.trim());
 
@@ -100,6 +101,13 @@ export function snapConcept(words: SpokenWord[], startMs: number, endMs: number,
     for (let n = 0; n < ON_LIMIT && last + 1 < words.length && !endsSentence(words[last]); n++) {
         if ((words[last + 1].speaker ?? '') !== (words[last].speaker ?? '')) break;
         last++;
+    }
+    // Still not at a sentence's end (the speaker was cut off, as "So—"): back to the last finished sentence when it is
+    // a few words back, so a Short never ends on a false start.
+    if (!endsSentence(words[last])) {
+        for (let i = last - 1; i >= Math.max(first, last - DANGLING_MAX); i--) {
+            if (endsSentence(words[i])) { last = i; break; }
+        }
     }
     const bounds = breathingRoom(words, first, last);
     const len = bounds.endMs - bounds.startMs;
