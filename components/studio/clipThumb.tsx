@@ -59,6 +59,8 @@ export function ClipThumb({ episodeId, item, view, finalAt, brand, working, play
     const canvas = useRef<HTMLCanvasElement | null>(null);
     const [images, setImages] = useState<Record<string, Loaded>>({});
     const [saving, setSaving] = useState(false);
+    // A hint, not an error: which video to pause, when no frame inside the clip is paused on yet.
+    const [hint, setHint] = useState<string | null>(null);
     // What was drawn when last saved here, to say when the drawing has changed since.
     const [savedAs, setSavedAs] = useState<string | null>(null);
     const moments = view?.moments ?? null;
@@ -113,9 +115,12 @@ export function ClipThumb({ episodeId, item, view, finalAt, brand, working, play
     function useFrame() {
         const ms = playerMs();
         if (ms === null || ms < item.startMs || ms > item.endMs) {
-            onError(`Play or pause the player above somewhere inside this clip (${mmss(item.startMs)}–${mmss(item.endMs)}), then use that frame.`);
+            setHint(view?.render
+                ? "Pause the clip's video above on the face you want, then press Use this frame again."
+                : `Pause the final cut player in Clips somewhere inside this clip (${mmss(item.startMs)}–${mmss(item.endMs)}), then press Use this frame again.`);
             return;
         }
+        setHint(null);
         onUseMoment(ms);
     }
 
@@ -173,9 +178,10 @@ export function ClipThumb({ episodeId, item, view, finalAt, brand, working, play
                         </label>
                     )}
                     <button onClick={useFrame} disabled={working} className={secondary}
-                        title="Pause the player above on a frame inside this clip; that frame is cut out (the whole frame: with two people in it, both)">
-                        Use the player&apos;s frame
+                        title="Pause the clip's video above (or the final cut player in Clips) on a frame inside this clip; that frame is cut out (the whole frame: with two people in it, both)">
+                        Use this frame
                     </button>
+                    {hint && <p className="text-xs text-amber-300">{hint}</p>}
                     <button onClick={save} disabled={saving || working || !brand.family} className={primary}>
                         {saving ? "Saving…" : view?.thumbnail && savedAs === drawing ? "Saved" : view?.thumbnail ? "Save thumbnail again" : "Save thumbnail"}
                     </button>

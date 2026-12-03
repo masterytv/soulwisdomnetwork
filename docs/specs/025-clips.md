@@ -157,7 +157,8 @@ settings, as the other thumbnails are):
 - The thumbnail as it will be uploaded, and beside it the moments found, each as its frame with the emotion, time and
   fit.
 - Choose one, a background, and the speaker (whoever speaks most, or another).
-- **Use the player's frame:** pause the notes page's player on any frame inside the clip and take it instead
+- **Use this frame:** pause the clip's own video (or, before it is made, the final cut player in Clips) on any frame
+  inside the clip and take it instead
   (`mode: 'moments'` with `clip` and `atMs`: one grab and one cut-out of the whole frame, no Claude, free).
 - The thumbnail title is edited on the clip, and the drawing updates as it is typed.
 - The chosen thumbnail is saved as a JPEG through `PUT .../clips/{clip}/thumbnail`, as Checkpoint D saves the episode's,
@@ -351,7 +352,9 @@ looking at 24 small frames is about 8,000 image tokens a clip, so a few cents.
    - `components/studio/clipThumbnail.ts` (the theme) and `clipThumb.tsx` (the thumbnail editor).
 
    As built:
-   - **"Use the player's frame"** takes the frame the notes page's player is paused on, inside the clip. With no
+   - **"Use this frame"** (3 December 2026; "Use the player's frame" before) takes the frame the clip's own video is
+     paused on, or else the final cut player's in Clips; outside the clip it says which video to pause, as a hint,
+     not an error (it read only the final cut player, which Tom took for the notes page's own). With no
      Claude look there is no box to crop to, so the whole frame is cut out: in Zoom's gallery view both people.
    - **A moments search bumps the clips' version**, since it sets the moment the thumbnail uses, so an open page
      reloads instead of saving over it.
