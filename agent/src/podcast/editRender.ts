@@ -14,6 +14,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import { editedWords, applyToChapters, applyToQuotes, type EpisodeEdit } from '../../../lib/edit';
@@ -33,7 +34,8 @@ import type { Turn } from './studioSound';
 import { auphonicClean, auphonicCreditsHours } from './cleanupVersions';
 import { auphonicSpan, hm } from '../../../lib/voice';
 import {
-    chainStarts, clipPcm, FPS, frameAt, PcmAssembler, RATE, readPcm, SAMPLES_PER_FRAME, windowContents, windowStarts,
+    chainStarts, clipPcm, DECODER_THREADS, FPS, frameAt, inputGate, INPUT_BUDGET, PcmAssembler, RATE, readPcm, SAMPLES_PER_FRAME,
+    windowContents, windowStarts,
     type PlannedPart, type PlannedPiece,
 } from './renderWindows';
 import { highlightFilter } from './graphics/reframe';
@@ -612,7 +614,8 @@ export async function renderEdit(opts: {
         const renderWindow = async (w: { from: number; to: number }, i: number) => {
             const c = windowContents(pieces, parts, w.from, w.to);
             const inputs: string[] = [];
-            const add = (before: string[], file: string) => { inputs.push(...before, '-i', file); return inputs.filter(a => a === '-i').length - 1; };
+            // Two decoding threads an input: its frames in memory stay small (DECODER_THREADS, inputGate).
+            const add = (before: string[], file: string) => { inputs.push(...before, '-threads', String(DECODER_THREADS), '-i', file); return inputs.filter(a => a === '-i').length - 1; };
             let f = '';
             const local: Piece[] = [];
             for (const { piece, index } of c.pieces) {
@@ -701,13 +704,17 @@ export async function renderEdit(opts: {
                 windowFiles[i] = file;
                 return;
             }
-            await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...inputs, '-filter_complex', f, ...encode, file]);
+            const weight = inputs.filter(a => a === '-i').length;
+            await gate.run(weight, () => run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...inputs, '-filter_complex', f, ...encode, file]));
+            console.log(`   window ${i + 1} of ${windows.length}: ${weight} inputs, ${Math.round(os.freemem() / 2 ** 30 * 10) / 10} GB memory free after it`);
             const made = await frameCount(file);
             if (made !== w.to - w.from) throw new Error(`Window ${i + 1} has ${made} frames where ${w.to - w.from} were planned`);
             windowFiles[i] = file;
             await opts.store?.put(file, name).catch(error => console.warn(`⚠️ Window ${i + 1} not kept for a retry: ${(error as Error).message}`));
         };
-        // Two at a time: ffmpeg's decoding, scaling and subtitles use one core each, the encoder the rest.
+        // Two at a time: ffmpeg's decoding, scaling and subtitles use one core each, the encoder the rest; but never
+        // more inputs at once than the memory holds (inputGate): a heavy window waits and runs alone.
+        const gate = inputGate(INPUT_BUDGET);
         let next = 0, encoded = 0;
         opts.onStage?.('Encoding the video', 0, windows.length);
         await Promise.all(Array.from({ length: Math.min(PARALLEL_WINDOWS, windows.length) }, async () => {
