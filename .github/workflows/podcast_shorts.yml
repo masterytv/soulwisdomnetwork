@@ -1,6 +1,6 @@
 # Spec 005 step 14: Shorts from the key quotes (agent/src/podcast/shorts.ts, docs/specs/013-shorts.md).
 # mode "pick": Claude finds whole ideas to make, each with a drafted headline and title (also started by itself once a
-# final cut is ready: agent/src/podcast/autoShorts.ts); "make": the Studio's one button, writes any missing headlines
+# final cut is ready: agent/src/podcast/autoPicks.ts); "make": the Studio's one button, writes any missing headlines
 # and titles, then draws the shorts that changed; "titles": the headlines and titles alone; "render": the drawing alone;
 # "upload": schedules the shorts approved at Checkpoint E on YouTube, one a day. Started from the
 # show notes page, or by hand from the Actions tab with the episode ID. With debug_short (a short's number as the

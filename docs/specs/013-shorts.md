@@ -209,7 +209,7 @@ already be drawn, so writing them afterwards marked the short "Changed since it 
 **The flow now** (`components/studio/shorts.tsx`):
 
 1. **Shorts to make.** Once a final cut is ready, Claude finds them by itself: the last step of `podcast_edit_render.yml`
-   and `podcast_final.yml` runs `agent/src/podcast/autoShorts.ts`, which starts `podcast_shorts.yml` in pick mode only
+   and `podcast_final.yml` runs `agent/src/podcast/autoPicks.ts`, which starts `podcast_shorts.yml` in pick mode only
    when the notes are approved, the final cut is current, no shorts job runs, the picks were not already found on this
    final cut (`shorts.suggestedFor`, its `finishedAt`) and no short is chosen yet (`autoPickProblem`, `lib/shorts.ts`,
    tested); it reserves $0.85 against the daily limit first, and a refusal or failure never fails the final cut. It

@@ -157,7 +157,8 @@ settings, as the other thumbnails are):
 - The thumbnail as it will be uploaded, and beside it the moments found, each as its frame with the emotion, time and
   fit.
 - Choose one, a background, and the speaker (whoever speaks most, or another).
-- **Use the player's frame:** pause the notes page's player on any frame inside the clip and take it instead
+- **Use this frame:** pause the clip's own video (or, before it is made, the final cut player in Clips) on any frame
+  inside the clip and take it instead
   (`mode: 'moments'` with `clip` and `atMs`: one grab and one cut-out of the whole frame, no Claude, free).
 - The thumbnail title is edited on the clip, and the drawing updates as it is typed.
 - The chosen thumbnail is saved as a JPEG through `PUT .../clips/{clip}/thumbnail`, as Checkpoint D saves the episode's,
@@ -351,7 +352,9 @@ looking at 24 small frames is about 8,000 image tokens a clip, so a few cents.
    - `components/studio/clipThumbnail.ts` (the theme) and `clipThumb.tsx` (the thumbnail editor).
 
    As built:
-   - **"Use the player's frame"** takes the frame the notes page's player is paused on, inside the clip. With no
+   - **"Use this frame"** (3 December 2026; "Use the player's frame" before) takes the frame the clip's own video is
+     paused on, or else the final cut player's in Clips; outside the clip it says which video to pause, as a hint,
+     not an error (it read only the final cut player, which Tom took for the notes page's own). With no
      Claude look there is no box to crop to, so the whole frame is cut out: in Zoom's gallery view both people.
    - **A moments search bumps the clips' version**, since it sets the moment the thumbnail uses, so an open page
      reloads instead of saving over it.
@@ -387,3 +390,21 @@ pages but not their runs until they reach `main`.
 - "Update links" once the episode is on YouTube.
 - The same files to other platforms (`docs/BACKLOG.md`, Distribution).
 - Clips in the audio podcast feed as bonus episodes.
+
+## Found by themselves, made with one button (3 December 2026)
+
+The same shape as the Shorts (spec 013, "Found by themselves, made with one button"), at Tom's word:
+
+1. **Clips to make.** Once a final cut is ready, Claude's suggestions are found by themselves: the last step of
+   `podcast_edit_render.yml` and `podcast_final.yml` runs `agent/src/podcast/autoPicks.ts`, which starts
+   `podcast_clips.yml` in pick mode under the same rules as the Shorts (`autoPickProblem`: notes approved, final cut
+   current, no clips job running, not already found on this final cut (`clips.suggestedFor`), no clip chosen yet),
+   after reserving $0.45 against the daily limit. **Find clips to make** (or **Find again**, with direction) does it by
+   hand. The suggestions come first on the page.
+2. **The chapters** are folded away below them ("Or make one from a chapter"); marking a clip on the player stays.
+3. **One button below the clips** (mode `make`): Claude writes the texts of every clip missing any, every clip not
+   cut as it is on the page is cut, and the thumbnail moments are found for every clip whose are missing or stale,
+   in one run (the 180-minute limit of `render`). Clips already made stay as they are; a clip that cannot be made is a
+   warning and the moments of the others are still found. It costs the texts and moments it makes. The modes
+   `titles`, `render` and `moments` stay; `moments` with one frame is still "Use this moment" on a clip.
+4. **Checkpoint F** and scheduling as before.

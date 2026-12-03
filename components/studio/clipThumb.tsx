@@ -59,6 +59,8 @@ export function ClipThumb({ episodeId, item, view, finalAt, brand, working, play
     const canvas = useRef<HTMLCanvasElement | null>(null);
     const [images, setImages] = useState<Record<string, Loaded>>({});
     const [saving, setSaving] = useState(false);
+    // A hint, not an error: which video to pause, when no frame inside the clip is paused on yet.
+    const [hint, setHint] = useState<string | null>(null);
     // What was drawn when last saved here, to say when the drawing has changed since.
     const [savedAs, setSavedAs] = useState<string | null>(null);
     const moments = view?.moments ?? null;
@@ -113,9 +115,12 @@ export function ClipThumb({ episodeId, item, view, finalAt, brand, working, play
     function useFrame() {
         const ms = playerMs();
         if (ms === null || ms < item.startMs || ms > item.endMs) {
-            onError(`Play or pause the player above somewhere inside this clip (${mmss(item.startMs)}–${mmss(item.endMs)}), then use that frame.`);
+            setHint(view?.render
+                ? "Pause the clip's video above on the face you want, then press Use this frame again."
+                : `Pause the final cut player in Clips somewhere inside this clip (${mmss(item.startMs)}–${mmss(item.endMs)}), then press Use this frame again.`);
             return;
         }
+        setHint(null);
         onUseMoment(ms);
     }
 
@@ -123,11 +128,11 @@ export function ClipThumb({ episodeId, item, view, finalAt, brand, working, play
         <div className="flex flex-col gap-2">
             <span className="text-xs text-gray-400">Thumbnail: Soul Wisdom Clips</span>
             {!item.thumbText.trim() ? (
-                <p className="text-xs text-gray-400">Give the clip a thumbnail title (or have Claude write one), then Find thumbnail moments.</p>
+                <p className="text-xs text-gray-400">Give the clip a thumbnail title, or leave it to Claude: the button below the clips writes it and finds the moments.</p>
             ) : !moments ? (
-                <p className="text-xs text-gray-400">No moments yet: Find thumbnail moments looks for {item.thumbSpeaker ?? "the main speaker"}&apos;s most expressive faces that fit the title.</p>
+                <p className="text-xs text-gray-400">No moments yet: the button below the clips looks for {item.thumbSpeaker ?? "the main speaker"}&apos;s most expressive faces that fit the title.</p>
             ) : !current ? (
-                <p className="text-xs text-amber-300">The title, feeling, speaker or ends changed since these moments were found; find them again to match.</p>
+                <p className="text-xs text-amber-300">The title, feeling, speaker or ends changed since these moments were found; the button below the clips finds them again.</p>
             ) : !found.length ? (
                 <p className="text-xs text-amber-300">No one could be cut out for this clip, so the thumbnail shows the title alone. Try Use this moment on a clear frame.</p>
             ) : null}
@@ -173,9 +178,10 @@ export function ClipThumb({ episodeId, item, view, finalAt, brand, working, play
                         </label>
                     )}
                     <button onClick={useFrame} disabled={working} className={secondary}
-                        title="Pause the player above on a frame inside this clip; that frame is cut out (the whole frame: with two people in it, both)">
-                        Use the player&apos;s frame
+                        title="Pause the clip's video above (or the final cut player in Clips) on a frame inside this clip; that frame is cut out (the whole frame: with two people in it, both)">
+                        Use this frame
                     </button>
+                    {hint && <p className="text-xs text-amber-300">{hint}</p>}
                     <button onClick={save} disabled={saving || working || !brand.family} className={primary}>
                         {saving ? "Saving…" : view?.thumbnail && savedAs === drawing ? "Saved" : view?.thumbnail ? "Save thumbnail again" : "Save thumbnail"}
                     </button>

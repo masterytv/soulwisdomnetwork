@@ -29,13 +29,13 @@ import { HttpError } from './staff';
 const LINK_MS = 3 * 60 * 60_000;
 // A request that has not finished by now is treated as lost and can be retried: the workflow's own limits are
 // 180 minutes for making clips and 45 for the rest.
-const staleMs = (job: string | null | undefined) => (job === 'render' ? 200 : 55) * 60_000;
+const staleMs = (job: string | null | undefined) => (job === 'render' || job === 'make' ? 200 : 55) * 60_000;
 
-type Mode = 'pick' | 'titles' | 'render' | 'moments' | 'upload';
-const MODES: Mode[] = ['pick', 'titles', 'render', 'moments', 'upload'];
+type Mode = 'pick' | 'titles' | 'render' | 'moments' | 'make' | 'upload';
+const MODES: Mode[] = ['pick', 'titles', 'render', 'moments', 'make', 'upload'];
 const LABELS: Record<Mode, string> = {
     pick: 'Suggesting clips', titles: "Writing the clips' titles", render: 'Making the clips', moments: 'Finding thumbnail moments',
-    upload: 'Scheduling the clips',
+    make: 'Making the clips', upload: 'Scheduling the clips',
 };
 const MIN_LEAD_MS = 30 * 60_000;    // the first scheduled clip, at the earliest
 const MAX_LEAD_MS = 180 * 24 * 60 * 60_000;
@@ -146,7 +146,8 @@ export async function saveClips(id: string, body: unknown) {
 // Starts the clips job: { mode: 'pick', direction? } for Claude's suggestions; { mode: 'titles' } for the texts of
 // the clips missing any; { mode: 'render' } to make the clips that changed; { mode: 'moments' } to find the
 // thumbnail moments of the clips whose moments are missing or stale, or { mode: 'moments', clip, atMs } for one
-// frame chosen by hand. Suggestions, texts and moments found by Claude are paid runs, held to the daily limit.
+// frame chosen by hand; { mode: 'make' }, the one button: the texts, the clips and their moments, each only where
+// needed. Suggestions, texts and moments found by Claude are paid runs, held to the daily limit.
 export async function requestClips(id: string, body: { mode?: unknown; direction?: unknown; clip?: unknown; atMs?: unknown; firstAt?: unknown; timeZone?: unknown }) {
     const mode = body.mode as Mode;
     if (!MODES.includes(mode)) throw new HttpError(400, 'Not a clips job');
@@ -164,7 +165,7 @@ export async function requestClips(id: string, body: { mode?: unknown; direction
         ? { clip: body.clip, atMs: Math.round(Number(body.atMs)) } : null;
     if (hand && (!/^[\w-]{4,40}$/.test(hand.clip) || !Number.isFinite(hand.atMs) || hand.atMs < 0)) throw new HttpError(400, 'Which frame?');
     const ref = episodeRef(id);
-    let todo = 0;
+    let todo = 0, texts = 0;
     await adminDb().runTransaction(async tx => {
         const episode = (await tx.get(ref)).data() as Episode | undefined;
         if (!episode) throw new HttpError(404, 'Episode not found');
@@ -195,6 +196,13 @@ export async function requestClips(id: string, body: { mode?: unknown; direction
         } else if (mode === 'render') {
             todo = items.filter(i => !i.youtube && !renderCurrent(i, episode) && canMake(i.endMs - i.startMs)).length;
             if (!todo) throw new HttpError(409, 'Every clip is already made');
+        } else if (mode === 'make') {
+            // Every clip missing a text gets it, and then its moments; a clip made is made again only if it changed.
+            const open = items.filter(i => !i.youtube);
+            texts = open.filter(needsTexts).length;
+            todo = open.filter(i => needsTexts(i) || (i.thumbText.trim() && !momentsCurrent(i, episode))).length;
+            const draw = open.filter(i => !renderCurrent(i, episode) && canMake(i.endMs - i.startMs)).length;
+            if (!texts && !todo && !draw) throw new HttpError(409, 'Every clip is already made, with its texts and thumbnail moments');
         } else if (hand) {
             const item = items.find(i => i.id === hand.clip);
             if (!item) throw new HttpError(404, 'No such clip');
@@ -210,7 +218,8 @@ export async function requestClips(id: string, body: { mode?: unknown; direction
     });
     try {
         const cost = mode === 'pick' ? ESTIMATE_USD.clipsPick : mode === 'titles' ? ESTIMATE_USD.clipsTitlesPerClip * todo
-            : mode === 'moments' && !hand ? ESTIMATE_USD.clipsMomentsPerClip * todo : 0;
+            : mode === 'moments' && !hand ? ESTIMATE_USD.clipsMomentsPerClip * todo
+            : mode === 'make' ? ESTIMATE_USD.clipsTitlesPerClip * texts + ESTIMATE_USD.clipsMomentsPerClip * todo : 0;
         await withinDailyLimit(LABELS[mode].toLowerCase(), cost, () => startClips(id, mode, hand ? `${hand.clip}@${hand.atMs}` : ''));
     } catch (error) {
         const message = `Could not start the clips job: ${(error as Error).message}`;
