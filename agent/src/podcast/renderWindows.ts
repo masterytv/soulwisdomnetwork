@@ -199,3 +199,30 @@ export function clipPcm(fd: number, startMs: number, frames: number, fadeMs = 15
     }
     return pcm;
 }
+
+// ─── how many windows encode at once ─────────────────────────────────────────
+
+// Each input of a window is its own decoder, holding frames in memory: about 120 MB for a 1080p motion graphic with
+// ffmpeg's default threads, about 50 MB with two (DECODER_THREADS; measured on a 4-core, 16 GB machine like
+// GitHub's runner, 3 December 2026). Two heavy windows at once ran the runner out of memory and it was shut down
+// mid-encode, twice, on an episode with 46 graphics, highlights and 28 b-roll clips. So windows share a budget of
+// inputs: a light window runs beside another, a heavy one waits and runs alone.
+export const DECODER_THREADS = 2;
+export const INPUT_BUDGET = 48;
+
+// A gate on that budget: `run(weight, job)` waits until the inputs already running leave room for `weight`, or,
+// for a window heavier than the whole budget, until nothing else runs.
+export function inputGate(budget: number) {
+    let used = 0;
+    const waiting: (() => void)[] = [];
+    const fits = (w: number) => used === 0 || used + w <= budget;
+    const wake = () => { while (waiting.length) { const next = waiting.shift()!; next(); } };
+    return {
+        get used() { return used; },
+        async run<T>(weight: number, job: () => Promise<T>): Promise<T> {
+            while (!fits(weight)) await new Promise<void>(r => waiting.push(r));
+            used += weight;
+            try { return await job(); } finally { used -= weight; wake(); }
+        },
+    };
+}

@@ -400,3 +400,9 @@ test('spec 022 3b: where a dragged clip goes among the whole video\'s clips', ()
     assert.equal(clipDrop(a, order, 't1', 50_000), 3);          // past it: after the episode
     assert.equal(clipDrop(a, order, 't2', a.lengthMs), 4);      // after the outro
 });
+
+test('endView: an end screen is drawn over the whole video\'s last seconds', async () => {
+    const { endView } = await import('./timeline');
+    assert.deepEqual(endView({ fromEnd: 20_000 }, 20_000, 2_800_000), { startMs: 2_780_000, endMs: 2_800_000 });
+    assert.deepEqual(endView({ fromEnd: 20_000 }, 20_000, 12_000), { startMs: 0, endMs: 12_000 }, 'a video shorter than it: the whole of it');
+});

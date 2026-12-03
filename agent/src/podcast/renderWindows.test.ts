@@ -110,3 +110,25 @@ test('a kept stretch\'s sound: its frames exactly, faded in and out, silence pas
     fs.closeSync(fd);
     fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('inputGate: light windows encode side by side, a heavy one alone', async () => {
+    const { inputGate } = await import('./renderWindows');
+    const gate = inputGate(48);
+    const log: string[] = [];
+    let peak = 0;
+    const job = (name: string, weight: number, ms: number) => gate.run(weight, async () => {
+        peak = Math.max(peak, gate.used);
+        log.push(`start ${name} at ${gate.used}`);
+        await new Promise(r => setTimeout(r, ms));
+        log.push(`end ${name}`);
+    });
+    await Promise.all([job('a', 20, 30), job('b', 20, 30)]);
+    assert.equal(peak, 40, 'two light windows together');
+    peak = 0;
+    await Promise.all([job('c', 30, 30), job('d', 30, 10)]);
+    assert.equal(peak, 30, 'two heavy windows one after the other');
+    peak = 0;
+    await Promise.all([job('e', 70, 10), job('f', 5, 10)]);
+    assert.equal(peak, 70, 'a window over the whole budget still runs, alone');
+    assert.equal(gate.used, 0);
+});
