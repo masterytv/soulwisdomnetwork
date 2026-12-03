@@ -11,7 +11,7 @@
 import { z } from 'zod';
 import type { TimedWord } from './retime';
 import { mmss } from './showNotes';
-import { SHORT_MAX_MS, SHORT_MIN_MS, wordBounds, type ShortEdit } from './shorts';
+import { HEADLINE_MAX_CHARS, SHORT_MAX_MS, SHORT_MIN_MS, SHORT_TITLE_MAX, wordBounds, type ShortEdit } from './shorts';
 
 // Suggestions kept and asked for, and the max length of the producer's direction.
 export const PICK_COUNT = 10;       // how many quick suggestions we keep
@@ -47,6 +47,10 @@ export const ShortSuggestionSchema = z.object({
     // Since 2 December 2026 the picks are whole ideas (lib/shortConcepts.ts): the idea in a sentence, and its landing.
     idea: z.string().max(300).optional(),
     landing: z.string().max(300).optional(),
+    // Since 3 December 2026 each pick comes with a drafted headline and title (Tom: they are written before a short is
+    // made, so a short is never made twice), which it carries when added as a short; the producer edits them there.
+    headline: z.string().max(HEADLINE_MAX_CHARS).optional(),
+    title: z.string().max(SHORT_TITLE_MAX).optional(),
 });
 export type ShortSuggestion = z.infer<typeof ShortSuggestionSchema>;
 
@@ -158,14 +162,14 @@ export function isTaken(s: { startMs: number; endMs: number }, items: { startMs:
 
 // Turns a suggestion into a short edit, with no quote index and empty texts.
 export function suggestionToShort(s: ShortSuggestion, id: string): ShortEdit {
-    return { id, quoteIndex: null, speaker: s.speaker, startMs: s.startMs, endMs: s.endMs, headline: '', title: '', synthetic: false };
+    return { id, quoteIndex: null, speaker: s.speaker, startMs: s.startMs, endMs: s.endMs, headline: s.headline ?? '', title: s.title ?? '', synthetic: false };
 }
 
 // Swaps a suggestion in for a short already chosen: same id, synthetic and place kept;
-// quoteIndex nulled; speaker, startMs, endMs taken from the pick; headline and title cleared.
+// quoteIndex nulled; speaker, startMs, endMs taken from the pick; headline and title the pick's drafts (else cleared).
 export function swapIn(items: ShortEdit[], targetId: string, s: ShortSuggestion): ShortEdit[] {
     return items.map(i => i.id === targetId
-        ? { ...i, quoteIndex: null, speaker: s.speaker, startMs: s.startMs, endMs: s.endMs, headline: '', title: '' }
+        ? { ...i, quoteIndex: null, speaker: s.speaker, startMs: s.startMs, endMs: s.endMs, headline: s.headline ?? '', title: s.title ?? '' }
         : i);
 }
 
