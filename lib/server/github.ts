@@ -104,6 +104,22 @@ export async function startEditRender(episodeId: string) {
     });
 }
 
+// The edit render's runs for an episode still queued or running (their run-name ends with the episode's ID), and
+// cancelling one: Stop in the Studio (lib/server/editRender.ts stopEditRender).
+export async function activeEditRenders(episodeId: string): Promise<number[]> {
+    const ids: number[] = [];
+    for (const status of ['in_progress', 'queued']) {
+        const res = await github(`/actions/workflows/podcast_edit_render.yml/runs?per_page=50&status=${status}`);
+        const data = await res.json() as { workflow_runs: Array<Record<string, unknown>> };
+        for (const r of data.workflow_runs) if (String(r.display_title ?? '').endsWith(episodeId)) ids.push(r.id as number);
+    }
+    return ids;
+}
+
+export async function cancelRun(runId: number) {
+    await github(`/actions/runs/${runId}/cancel`, { method: 'POST' });
+}
+
 // Makes the audio podcast feed's MP3 from the final cut (spec 019 item 5.1).
 export async function startPodcastAudio(episodeId: string) {
     await github('/actions/workflows/podcast_audio.yml/dispatches', {
