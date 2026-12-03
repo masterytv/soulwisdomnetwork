@@ -6,7 +6,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import type { Episode, EpisodeEditRender } from '@/types/episode';
 import { adminBucket, adminDb } from './firebaseAdmin';
-import { startEditRender } from './github';
+import { activeEditRenders, cancelRun, startEditRender } from './github';
 import { HttpError } from './staff';
 import { getSettings } from './studioSettings';
 import { auphonicHours, holdAuphonic, releaseAuphonic } from './spending';
@@ -59,6 +59,28 @@ function auphonicSeconds(episode: Episode): number | null {
     if (!episode.edit || !durationMs) return null;
     const span = auphonicSpan(episode.edit, durationMs);
     return span ? (span.endMs - span.startMs) / 1000 : 0;
+}
+
+// Stop (Tom, 3 December 2026: a render whose run was cancelled or deleted on GitHub before it could say so stayed
+// "rendering" in the Studio, and nothing could start another for six hours): cancels the episode's render runs
+// still going on GitHub, and marks the render stopped, so Render can start again at once.
+export async function stopEditRender(id: string): Promise<{ cancelled: number }> {
+    const ref = episodeRef(id);
+    let cancelled = 0;
+    for (const run of await activeEditRenders(id)) {
+        await cancelRun(run).then(() => { cancelled++; }).catch(error => console.warn(`Could not cancel run ${run}: ${(error as Error).message}`));
+    }
+    await adminDb().runTransaction(async tx => {
+        const episode = (await tx.get(ref)).data() as Episode | undefined;
+        if (!episode) throw new HttpError(404, 'Episode not found');
+        if (!episode.editRender || !WORKING.includes(episode.editRender.status)) return;
+        tx.update(ref, {
+            'editRender.status': 'failed', 'editRender.stage': null,
+            'editRender.error': 'Stopped in the Studio. Render again when ready.',
+            updatedAt: FieldValue.serverTimestamp(),
+        });
+    });
+    return { cancelled };
 }
 
 // Renders the edit as it is saved now; running it again replaces the files.

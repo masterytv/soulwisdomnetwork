@@ -384,6 +384,21 @@ export function EditorLightStage({ episodeId, words: accepted, videoUrl, workspa
         }
     };
 
+    // Stop: cancels the render's run on GitHub, if one is still going, and frees the episode to render again.
+    const [stopping, setStopping] = useState(false);
+    const stopRender = async () => {
+        if (!window.confirm('Stop this render? Its run on GitHub is cancelled, and you can render again straight away.')) return;
+        setStopping(true);
+        try {
+            await studioFetch(`/api/studio/episodes/${episodeId}/edit-render`, { method: 'DELETE' });
+            loadRender();
+        } catch (e) {
+            setRenderError((e as Error).message);
+        } finally {
+            setStopping(false);
+        }
+    };
+
     // Watch the finished render: toggles a video player for the render's video.
     const [watching, setWatching] = useState(false);
 
@@ -478,6 +493,11 @@ export function EditorLightStage({ episodeId, words: accepted, videoUrl, workspa
     const renderBar = (
         <>
             {rendering && <span className={small}>Rendering: {renderStage(render) ?? "starting…"}</span>}
+            {rendering && (
+                <button onClick={() => { void stopRender(); }} disabled={stopping} className={secondary} title="Cancel the render on GitHub and free the episode to render again">
+                    {stopping ? 'Stopping…' : 'Stop'}
+                </button>
+            )}
             {render?.status === 'ready' && <span className={small}>{render.stale ? 'Rendered, before the latest changes' : 'Rendered'}</span>}
             {render?.status === 'failed' && <span className="text-sm text-red-300">Render failed (see the Render panel)</span>}
             {renderError && <span className="text-sm text-red-300">{renderError}</span>}
