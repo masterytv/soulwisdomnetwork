@@ -3,8 +3,12 @@
 //   pick     Claude reads the final cut and suggests whole ideas for YouTube Shorts (45 s to 2:55, opening on a
 //            line that works cold, ending once the idea has landed; shortIdeas.ts), best first, each with a score
 //            out of 10, its opening words, the idea and why, following the producer's direction if given
+//            and, since 3 December 2026, a drafted headline and title for each; it also runs by itself once a final
+//            cut is ready (autoShorts.ts)
 //   titles   Claude writes a headline and a YouTube title for each short the producer picked
 //            from the key quotes and has not given both yet
+//   make     the two below in one run (Tom, 3 December 2026: the headline is burned into the short, so writing it
+//            after the short was made meant making it twice): the missing headlines and titles, then the shorts
 //   render   draws each short that changed: 1080x1920, the episode's picture trimmed at the
 //            sides above large word-by-word captions, in the brand look (shortsRender.ts)
 //   upload   uploads the shorts approved at Checkpoint E to YouTube, Private and scheduled one a
@@ -47,7 +51,7 @@ import { randomUUID } from 'node:crypto';
 // YouTube needs a scheduled time comfortably in the future.
 const MIN_LEAD_MS = 10 * 60_000;
 
-type Mode = 'pick' | 'titles' | 'render' | 'upload';
+type Mode = 'pick' | 'titles' | 'render' | 'make' | 'upload';
 
 function required(name: string) {
     const value = process.env[name];
@@ -60,7 +64,7 @@ if (!/^[\w-]{10,}$/.test(episodeId)) throw new Error(`Not a valid episode ID: ${
 const mode = required('SHORTS_MODE') as Mode;
 // A debug run (podcast_shorts.yml debug_short): one short, every step timed, nothing written to the episode.
 const debugKey = process.env.SHORTS_DEBUG?.trim() || '';
-if (!['pick', 'titles', 'render', 'upload'].includes(mode)) throw new Error(`Not a shorts job: ${mode}`);
+if (!['pick', 'titles', 'render', 'make', 'upload'].includes(mode)) throw new Error(`Not a shorts job: ${mode}`);
 const alert = loadAlert();
 const runUrl = process.env.GITHUB_RUN_URL || '';
 const serviceAccount = JSON.parse(required('PODCAST_SA_JSON'));
@@ -132,7 +136,18 @@ async function pickMoments(episode: Episode, words: TimedWord[]) {
         };
     });
     if (!suggestions.length) throw new Error("None of Claude's ideas made a whole Short of 45 seconds to 2:55; try again, or give it direction");
-    return { suggestions, usd: Math.round(usd * 100) / 100 };
+    // A headline and title drafted for each, so they are read and edited before anything is made. Picks without
+    // them still stand; the make run writes what is missing.
+    let textsUsd = 0;
+    const warnings: string[] = [];
+    try {
+        const drafted = await draftTexts(client, episode, words, suggestions.map(p => ({ key: p.id, speaker: p.speaker, startMs: p.startMs, endMs: p.endMs })));
+        textsUsd = drafted.usd;
+        for (const p of suggestions) Object.assign(p, drafted.texts.get(p.id) ?? {});
+    } catch (error) {
+        warnings.push(`The headlines and titles were not drafted (${(error as Error).message}); they are written when the shorts are made.`);
+    }
+    return { suggestions, usd: Math.round((usd + textsUsd) * 100) / 100, warnings };
 }
 
 
@@ -142,12 +157,21 @@ async function pickMoments(episode: Episode, words: TimedWord[]) {
 async function writeTexts(episode: Episode, words: TimedWord[]) {
     const todo = (episode.shorts?.items ?? []).filter(i => !i.youtube && (!i.headline.trim() || !i.title.trim()));
     if (!todo.length) throw new Error('Every short already has a headline and a title; clear one to have it rewritten');
-    const notes = episode.notes!.approved!;
     const client = new Anthropic({ apiKey: required('ANTHROPIC_API_KEY') });
+    const { texts, usd, missing } = await draftTexts(client, episode, words, todo.map(i => ({ key: i.id, speaker: i.speaker, startMs: i.startMs, endMs: i.endMs })));
+    return {
+        texts, usd,
+        warnings: missing ? [`Claude left out ${missing} short${missing === 1 ? '' : 's'}; press the button again for ${missing === 1 ? 'it' : 'them'}.`] : [],
+    };
+}
+
+// A headline and a YouTube title for each stretch of the final cut (a chosen short, or a pick), by its key.
+async function draftTexts(client: Anthropic, episode: Episode, words: TimedWord[], todo: { key: string; speaker: string; startMs: number; endMs: number }[]) {
+    const notes = episode.notes!.approved!;
     const texts = new Map<string, { headline: string; title: string }>();
     let usd = 0;
     for (let round = 1; round <= 2; round++) {
-        const batch = todo.filter(i => !texts.has(i.id));
+        const batch = todo.filter(i => !texts.has(i.key));
         if (!batch.length) break;
         const listing = batch.map((i, n) => `Short ${n + 1} (${i.speaker}, ${Math.round((i.endMs - i.startMs) / 1000)}s):\n` +
             wordsBetween(words, i.startMs, i.endMs).map(w => w.text).join(' ')).join('\n\n');
@@ -176,16 +200,12 @@ async function writeTexts(episode: Episode, words: TimedWord[]) {
             const headline = t.headline.replace(/\s+/g, ' ').trim().slice(0, HEADLINE_MAX_CHARS);
             const title = t.title.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, SHORT_TITLE_MAX);
             if (!item || !headline || !title) continue;
-            texts.set(item.id, { headline, title });
+            texts.set(item.key, { headline, title });
             console.log(`  ✅ ${headline} | ${title}`);
         }
         console.log(`  Round ${round}: ${texts.size} of ${todo.length} done`);
     }
-    const missing = todo.length - texts.size;
-    return {
-        texts, usd: Math.round(usd * 100) / 100,
-        warnings: missing ? [`Claude left out ${missing} short${missing === 1 ? '' : 's'}; press the button again for ${missing === 1 ? 'it' : 'them'}.`] : [],
-    };
+    return { texts, usd: Math.round(usd * 100) / 100, missing: todo.length - texts.size };
 }
 
 // The backdrop every short of this aspect is drawn on: the settings' logo when one is uploaded, the site's otherwise.
@@ -529,11 +549,12 @@ async function main() {
 
     if (mode === 'pick') {
         console.log(`🎯 Finding the best moments for ${episode.title}`);
-        const { suggestions, usd } = await withRetry('Claude', () => pickMoments(episode, words), 3);
+        const { suggestions, usd, warnings } = await withRetry('Claude', () => pickMoments(episode, words), 3);
         await ref.update({
             ...done,
             'shorts.suggestions': suggestions,
-            'shorts.warnings': [],
+            'shorts.suggestedFor': finalAtOf(episode),
+            'shorts.warnings': warnings,
             'costs.items': FieldValue.arrayUnion({ item: 'shorts_pick', usd, at: new Date() }),
             'costs.totalUsd': FieldValue.increment(usd),
             updatedAt: FieldValue.serverTimestamp(),
@@ -541,15 +562,14 @@ async function main() {
         return;
     }
 
-    if (mode === 'titles') {
-        console.log(`✍️  Headlines and titles for the shorts of ${episode.title}`);
+    // Fills only what is still empty, on the shorts as they are now. The version bump stops an
+    // open page from saving its older copy over the new texts.
+    const saveTexts = async (finish: Record<string, unknown>) => {
         const { texts, usd, warnings } = await withRetry('Claude', () => writeTexts(episode, words), 3);
-        // Fills only what is still empty, on the shorts as they are now. The version bump stops an
-        // open page from saving its older copy over the new texts.
         await db.runTransaction(async tx => {
             const shorts = ((await tx.get(ref)).data() as Episode).shorts!;
             tx.update(ref, {
-                ...done,
+                ...finish,
                 'shorts.items': shorts.items.map(i => {
                     const t = texts.get(i.id);
                     if (!t || i.youtube) return i;
@@ -561,12 +581,32 @@ async function main() {
                 'costs.totalUsd': FieldValue.increment(usd),
             });
         });
+        return warnings;
+    };
+
+    if (mode === 'titles') {
+        console.log(`✍️  Headlines and titles for the shorts of ${episode.title}`);
+        await saveTexts(done);
         return;
     }
 
-    if (mode === 'render') {
+    if (mode === 'render' || mode === 'make') {
+        let textWarnings: string[] = [];
+        let drawFrom = episode;
+        if (mode === 'make' && episode.shorts!.items.some(i => !i.youtube && (!i.headline.trim() || !i.title.trim()))) {
+            console.log(`✍️  Headlines and titles for the shorts of ${episode.title}`);
+            textWarnings = await saveTexts({ updatedAt: FieldValue.serverTimestamp() });
+            drawFrom = (await ref.get()).data() as Episode;
+        }
+        // A make run whose shorts were all made already only needed their titles (a title is not burned in).
+        const aspectNow = drawFrom.shorts!.aspect ?? DEFAULT_ASPECT;
+        if (mode === 'make' && !drawFrom.shorts!.items.some(i => !i.youtube && !sameRender(i.render, renderInputs(i, aspectNow, finalAtOf(drawFrom))))) {
+            await ref.update({ ...done, 'shorts.warnings': textWarnings });
+            return;
+        }
         console.log(`🎞️  Making shorts for ${episode.title}`);
-        const { done: count, warnings } = await render(episode, words);
+        const { done: count, warnings: drawn } = await render(drawFrom, words);
+        const warnings = [...textWarnings, ...drawn];
         await ref.update({ ...done, 'shorts.warnings': warnings });
         await sendEmail({ alert }, `Shorts ready to review: ${episode.title}`, [
             `${count} short${count === 1 ? ' is' : 's are'} made for "${episode.title}". Watch and approve them (Checkpoint E):`,
@@ -594,7 +634,7 @@ main().catch(async error => {
         'shorts.status': 'failed', 'shorts.error': message, 'shorts.finishedAt': FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
     }).catch(() => {});
-    const what = { pick: 'Finding the best moments', titles: 'Writing the headlines and titles', render: 'Making the shorts', upload: 'Scheduling the shorts' }[mode] ?? 'The shorts job';
+    const what = { pick: 'Finding shorts to make', titles: 'Writing the headlines and titles', render: 'Making the shorts', make: 'Writing the headlines and titles and making the shorts', upload: 'Scheduling the shorts' }[mode] ?? 'The shorts job';
     await sendEmail({ alert }, failureSubject(`Shorts failed: ${episodeId}`, message),
         `${what} did not finish.\n\n${describeError(message)}\n\nTry again from the show notes page: ${notesPage}${runUrl ? `\n\nRun log: ${runUrl}` : ''}`);
     process.exit(1);

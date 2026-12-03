@@ -347,7 +347,7 @@ export interface ShortItem extends ShortEdit {
 
 export interface EpisodeShorts {
     status: 'queued' | 'working' | 'ready' | 'failed';
-    job: 'pick' | 'titles' | 'render' | 'upload' | 'suggest' | null;   // what was asked for last ('suggest': the first version)
+    job: 'pick' | 'titles' | 'render' | 'make' | 'upload' | 'suggest' | null;   // what was asked for last ('suggest': the first version; 'make': headlines and titles, then the shorts, in one run)
     requestedAt?: unknown;
     startedAt?: unknown;
     finishedAt?: unknown;
@@ -360,6 +360,8 @@ export interface EpisodeShorts {
     warnings?: string[];
     suggestions?: ShortSuggestion[];      // Claude's picks for Shorts, best first (lib/shortPicks.ts)
     direction?: string | null;            // the producer's direction for the last picks
+    suggestedFor?: number;                // the final cut (its finishedAt, ms) the picks were found on: found again by
+                                          // themselves once for each new final cut while no short is chosen (autoPickProblem)
 }
 
 // One clip (docs/specs/025-clips.md): the producer's edit, the video made from it, the moments found for its

@@ -232,7 +232,7 @@ same API, normalizes it to −14 LUFS, saves it to `04 Final` in Drive, and move
 `docs/specs/011-thumbnails.md`), which needs `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`; the producer picks one and
 approves the episode there (Checkpoint D). "Upload to YouTube" then starts `podcast_youtube.yml` (`agent/src/podcast/youtube.ts`,
 `docs/specs/012-youtube-upload.md`), which signs in as the channel owner with the `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` and
-`YOUTUBE_REFRESH_TOKEN` repo secrets. Under Shorts the producer adds Claude's picks or ticks key quotes; `podcast_shorts.yml` (`agent/src/podcast/shorts.ts`,
+`YOUTUBE_REFRESH_TOKEN` repo secrets. Under Shorts Claude's picks are found by themselves once a final cut is ready (`agent/src/podcast/autoShorts.ts`, the last step of `podcast_edit_render.yml` and `podcast_final.yml`, never over shorts already chosen), each with a drafted headline and title; the producer adds them (or ticks a key quote, folded away), edits them, and one button (mode `make`) writes any missing texts and draws every short that changed, so a short is drawn once (Tom, 3 December 2026; spec 013); `podcast_shorts.yml` (`agent/src/podcast/shorts.ts`,
 `docs/specs/013-shorts.md`) runs in one of four modes: pick (**a Short is one whole idea, not a quote** (Tom, 2 December
 2026, after a blind comparison: the Shorts cut from key quotes ran 7 to 31 seconds and stopped before their point):
 Claude picks ideas of 45 s to 2:55 that open on a line that works cold and end once the idea has landed, then reads each

@@ -1,10 +1,11 @@
 "use client";
 
-// Shorts and Checkpoint E on the show notes page (docs/specs/013-shorts.md). The producer can
-// ask Claude for its picks and add or swap them in, ticks the key quotes to make into shorts,
-// moves their ends by clicking words, has Claude write headlines and titles (or writes them),
-// previews the cut, has them drawn, watches and approves each one, and schedules the approved
-// ones on YouTube one a day. Edits save as they go.
+// Shorts and Checkpoint E on the show notes page (docs/specs/013-shorts.md). In order (Tom, 3 December 2026): Claude's
+// picks, found by themselves once the final cut is ready (or with Find shorts to make), each with a drafted headline
+// and title; the producer adds or swaps them in (or ticks a key quote, folded away below), moves their ends by
+// clicking words and edits the texts; one button below the shorts writes any missing texts and makes every short that
+// changed; then each is watched and approved, and the approved ones are scheduled on YouTube one a day. Edits save as
+// they go.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ago } from "@/components/studio/format";
@@ -24,9 +25,22 @@ import type { ShortItemView, ShortsView } from "@/types/studio";
 
 const input = "bg-black/30 border border-studio-line rounded-lg px-3 py-1.5 text-sm text-white w-full";
 
-const WORKING: Record<string, string> = { pick: "Finding the best moments…", titles: "Writing headlines and titles…", render: "Making the shorts…", upload: "Scheduling on YouTube…" };
+const WORKING: Record<string, string> = {
+    pick: "Finding shorts to make…", titles: "Writing headlines and titles…", render: "Making the shorts…",
+    make: "Writing headlines and titles, then making the shorts…", upload: "Scheduling on YouTube…",
+};
 
 type Edits = { aspect: ShortAspect; items: ShortEdit[] };
+
+// The one button's words: what it will do to the shorts on the page.
+function makeLabel(toDraw: number, needTexts: number, anyMade: boolean) {
+    const n = Math.max(toDraw, needTexts);
+    const s = n === 1 ? "" : "s";
+    if (!n) return "Every short is made";
+    if (!toDraw) return `Write ${needTexts} headline${needTexts === 1 ? "" : "s"} and title${needTexts === 1 ? "" : "s"}`;
+    if (!needTexts) return anyMade ? `Remake ${toDraw} changed short${toDraw === 1 ? "" : "s"}` : `Create ${toDraw} short${toDraw === 1 ? "" : "s"}`;
+    return `Create ${n} short${s} and write headlines and titles`;
+}
 
 const pick = (i: ShortEdit): ShortEdit => ({
     id: i.id, quoteIndex: i.quoteIndex, speaker: i.speaker, startMs: i.startMs, endMs: i.endMs,
@@ -116,7 +130,7 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
         summary: working ? WORKING[view?.job ?? ""] ?? "Working…" : view?.status === "failed" ? failure("The shorts job", view.error)
             : view?.blocker ? "Waiting for the final cut"
                 : view?.items.length ? [`${view.items.length} short${view.items.length === 1 ? "" : "s"}`, approvedCount ? `${approvedCount} approved` : "", scheduled ? `${scheduled} scheduled` : ""].filter(Boolean).join(" · ")
-                : "No shorts yet: ask Claude for its picks or tick key quotes",
+                : view?.suggestions.length ? `${view.suggestions.length} picks to choose from` : "No shorts yet: find shorts to make",
         key: view ? `${view.status}:${view.finishedAt}:${view.blocker}:${scheduled}` : null,
         report, revision, enabled, load,
     });
@@ -167,14 +181,14 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
         const item: ShortEdit = {
             id: crypto.randomUUID().slice(0, 8), quoteIndex: index, speaker: idea?.speaker ?? q.speaker,
             startMs: idea?.startMs ?? q.startMs, endMs: idea?.endMs ?? Math.min(q.endMs, q.startMs + SHORT_MAX_MS),
-            headline: "", title: "", synthetic: false,
+            headline: idea?.headline ?? "", title: idea?.title ?? "", synthetic: false,
         };
         update({ ...edits, items: [...edits.items, item] });
         // Saved at once, so its words for trimming come back.
         if (await flush()) await load(true);
     }
 
-    async function start(mode: "pick" | "titles" | "render" | "upload") {
+    async function start(mode: "pick" | "make" | "upload") {
         setStarting(true);
         try {
             if (!(await flush())) throw new Error("Your changes could not be saved; fix that first");
@@ -248,58 +262,19 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
     return (
         <div className="flex flex-col gap-4">
             {view?.status === "failed" && <ErrorNote title="The shorts job failed" message={view.error} />}
-            {view?.blocker ? (
-                <p className="text-xs text-gray-400">{view.blocker}</p>
-            ) : (
-                <div className="flex flex-wrap items-center gap-3">
-                    <button onClick={() => start("titles")} disabled={working || starting || !needTexts} className={secondary}
-                        title="Claude writes a headline and title for each short that is missing one; clear a field to have it rewritten">
-                        {working && view?.job === "titles" ? WORKING.titles : `Write headlines and titles${needTexts ? ` (${needTexts})` : ""}`}
-                    </button>
-                    <button onClick={() => start("render")} disabled={working || starting || !toDraw} className={primary}>
-                        {working && view?.job === "render" ? WORKING.render : `Make ${toDraw || ""} short${toDraw === 1 ? "" : "s"}`.replace("  ", " ")}
-                    </button>
-                    {view?.finishedAt && !working && <span className="text-xs text-gray-400">Last job {ago(view.finishedAt)}</span>}
-                    <span className="text-xs text-gray-400">
-                        {saveState === "saving" ? "Saving…" : saveState === "unsaved" ? "Unsaved" : saveState === "error" ? "" : edits.items.length ? "Saved" : ""}
-                    </span>
-                </div>
-            )}
-            <p className="text-xs text-gray-400">
-                {working
-                    ? view?.job === "render" ? "About a minute a short. This page updates by itself and you get an email." : "This page updates by itself."
-                    : "Find the best moments, then add the ones you want: each is one whole idea of 45 seconds to 2:55, opening on a line that grabs and ending once the idea has landed. Ticking a key quote takes the idea around it when Claude found one. Click a word to move the nearer end of a short there, preview it, then make it: 1080x1920, the episode above large captions with the spoken word in gold."}
-            </p>
+            {view?.blocker && <p className="text-xs text-gray-400">{view.blocker}</p>}
             <ErrorNote title="Your changes were not saved" message={saveError} />
             {view?.warnings.map(w => <p key={w} className="text-xs text-amber-300">{w}</p>)}
-
-            {!view?.blocker && finalUrl && (
-                <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-4 items-start">
-                    <div className="relative">
-                        <video ref={player} src={finalUrl} controls preload="metadata" onTimeUpdate={onTime} onPause={() => setPreviewing(null)}
-                            className="w-full rounded-xl bg-black aspect-video" />
-                        {/* What the crop leaves out. */}
-                        <div className="pointer-events-none absolute inset-y-0 left-0 bg-black/60 border-r border-amber-400/70 rounded-l-xl" style={{ width: crop }} />
-                        <div className="pointer-events-none absolute inset-y-0 right-0 bg-black/60 border-l border-amber-400/70 rounded-r-xl" style={{ width: crop }} />
-                    </div>
-                    <div className="flex flex-col gap-2 text-xs text-gray-400 md:w-56">
-                        <p className="text-sm text-gray-300">Crop</p>
-                        <div className="flex gap-2">
-                            {SHORT_ASPECTS.map(a => (
-                                <button key={a} onClick={() => update({ ...edits, aspect: a })} disabled={working}
-                                    className={edits.aspect === a ? chosen : secondary}>{a}</button>
-                            ))}
-                        </div>
-                        <p>The shaded sides are left out. 13:9 makes people larger; check nobody is cut at the edge.</p>
-                        {previewing && <p className="text-amber-300">Previewing a short on the final cut</p>}
-                    </div>
-                </div>
-            )}
 
             {!view?.blocker && (
                 <div className="flex flex-col gap-2">
                     <p className="text-sm text-gray-300">
-                        Claude&apos;s picks <span className="text-xs text-gray-400">(whole ideas of 45 seconds to 2:55, best first, each with a score out of 10, the idea and where it lands)</span>
+                        1. Shorts to make <span className="text-xs text-gray-400">(Claude&apos;s picks: whole ideas of 45 seconds to 2:55, best first, each with a score out of 10, a headline and a title to edit once added)</span>
+                    </p>
+                    <p className="text-xs text-gray-400">
+                        {working && view?.job === "pick" ? "This page updates by itself."
+                            : view?.suggestions.length ? "Add the ones you want, or swap one for a short already chosen. Each opens on a line that grabs and ends once the idea has landed."
+                            : "Claude finds them by itself once the final cut is ready. Or find them now:"}
                     </p>
                     <textarea value={direction ?? ""} maxLength={DIRECTION_MAX} rows={2}
                         aria-label="Direction for Claude's picks"
@@ -307,12 +282,16 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
                         disabled={working}
                         onChange={e => setDirection(e.target.value)}
                         className={input} />
-                    <button onClick={() => start("pick")} disabled={working || starting} className={secondary}>
-                        {working && view?.job === "pick" ? WORKING.pick
-                            : view?.suggestions.length ? "Find moments again" : "Find the best moments"}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <button onClick={() => start("pick")} disabled={working || starting}
+                            className={view?.suggestions.length || edits.items.length ? secondary : primary}>
+                            {working && view?.job === "pick" ? WORKING.pick
+                                : view?.suggestions.length ? "Find again" : "Find shorts to make"}
+                        </button>
+                        <span className="text-xs text-gray-400">About $0.85, within the daily limit.</span>
+                    </div>
                     {!!view?.suggestions.length && (
-                        <ul className="flex flex-col gap-1 max-h-96 overflow-y-auto pr-1">
+                        <ul className="flex flex-col gap-1 max-h-[32rem] overflow-y-auto pr-1">
                             {view.suggestions.map(s => {
                                 const taken = isTaken(s, edits.items);
                                 const swapOptions = edits.items.filter(i => !byId.get(i.id)?.youtube);
@@ -321,6 +300,8 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
                                         <div className="flex items-start gap-2">
                                             <span className="text-amber-300 font-medium">{s.score}/10</span>
                                             <div className="flex-1 min-w-0">
+                                                {s.headline && <p className="text-gray-100 font-semibold">{s.headline}</p>}
+                                                {s.title && <p className="text-gray-300">Title: {s.title}</p>}
                                                 <p className="text-gray-400">
                                                     {mmss(s.startMs)}–{mmss(s.endMs)} · {Math.round((s.endMs - s.startMs) / 1000)}s · {s.speaker}
                                                 </p>
@@ -361,11 +342,11 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
             )}
 
             {!view?.blocker && !!view?.quotes.length && (
-                <div className="flex flex-col gap-2">
-                    <p className="text-sm text-gray-300">
-                        Key quotes <span className="text-xs text-gray-400">({used.size} of {view.quotes.length} ticked as shorts; they are scheduled in the order below)</span>
-                    </p>
-                    <ul className="flex flex-col gap-1 max-h-96 overflow-y-auto pr-1">
+                <details className="flex flex-col gap-2">
+                    <summary className="text-sm text-gray-300 cursor-pointer">
+                        Or make one from a key quote <span className="text-xs text-gray-400">({used.size} of {view.quotes.length} ticked; ticking one takes the idea Claude found around it, with its headline and title)</span>
+                    </summary>
+                    <ul className="flex flex-col gap-1 max-h-96 overflow-y-auto pr-1 mt-2">
                         {view.quotes.map((q, i) => {
                             const item = edits.items.find(x => x.quoteIndex === i);
                             const seconds = Math.round((q.endMs - q.startMs) / 1000);
@@ -385,9 +366,37 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
                             );
                         })}
                     </ul>
+                </details>
+            )}
+
+            {!view?.blocker && finalUrl && (
+                <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-4 items-start">
+                    <div className="relative">
+                        <video ref={player} src={finalUrl} controls preload="metadata" onTimeUpdate={onTime} onPause={() => setPreviewing(null)}
+                            className="w-full rounded-xl bg-black aspect-video" />
+                        {/* What the crop leaves out. */}
+                        <div className="pointer-events-none absolute inset-y-0 left-0 bg-black/60 border-r border-amber-400/70 rounded-l-xl" style={{ width: crop }} />
+                        <div className="pointer-events-none absolute inset-y-0 right-0 bg-black/60 border-l border-amber-400/70 rounded-r-xl" style={{ width: crop }} />
+                    </div>
+                    <div className="flex flex-col gap-2 text-xs text-gray-400 md:w-56">
+                        <p className="text-sm text-gray-300">Crop</p>
+                        <div className="flex gap-2">
+                            {SHORT_ASPECTS.map(a => (
+                                <button key={a} onClick={() => update({ ...edits, aspect: a })} disabled={working}
+                                    className={edits.aspect === a ? chosen : secondary}>{a}</button>
+                            ))}
+                        </div>
+                        <p>The shaded sides are left out, for every short. 13:9 makes people larger; check nobody is cut at the edge.</p>
+                        {previewing && <p className="text-amber-300">Previewing a short on the final cut</p>}
+                    </div>
                 </div>
             )}
 
+            {!!edits.items.length && (
+                <p className="text-sm text-gray-300">
+                    2. Your shorts <span className="text-xs text-gray-400">(scheduled in this order; click a word to move the nearer end there, and edit the headline and title)</span>
+                </p>
+            )}
             {edits.items.map((item, n) => (
                 <ShortCard key={item.id} n={n} item={item} view={byId.get(item.id)} url={urls[byId.get(item.id)?.render?.key ?? ""]}
                     drawnAsIs={drawn(item)} saved={saveState === "saved"} working={working} count={edits.items.length}
@@ -395,6 +404,26 @@ export function Shorts({ episodeId, enabled, report, revision }: { episodeId: st
                     onRemove={() => update({ ...edits, items: edits.items.filter(i => i.id !== item.id) })}
                     onPreview={() => preview(item)} onApprove={ok => approve(item.id, ok)} />
             ))}
+
+            {!view?.blocker && !!edits.items.length && (
+                <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <button onClick={() => start("make")} disabled={working || starting || (!toDraw && !needTexts)} className={primary}>
+                            {working && (view?.job === "make" || view?.job === "render" || view?.job === "titles") ? WORKING[view.job]
+                                : makeLabel(toDraw, needTexts, edits.items.some(i => byId.get(i.id)?.render))}
+                        </button>
+                        {view?.finishedAt && !working && <span className="text-xs text-gray-400">Last job {ago(view.finishedAt)}</span>}
+                        <span className="text-xs text-gray-400">
+                            {saveState === "saving" ? "Saving…" : saveState === "unsaved" ? "Unsaved" : saveState === "error" ? "" : "Saved"}
+                        </span>
+                    </div>
+                    <p className="text-xs text-gray-400">
+                        {working && view?.job !== "pick" && view?.job !== "upload"
+                            ? "About a minute a short. This page updates by itself and you get an email."
+                            : "Claude writes any missing headline or title (clear one to have it rewritten), then every short not yet made as it is on this page is drawn: 1080x1920, the episode above large captions with the spoken word in gold. Shorts already made stay as they are."}
+                    </p>
+                </div>
+            )}
 
             {!!edits.items.length && (
                 <div className="border-t border-studio-line pt-4 flex flex-col gap-3">

@@ -89,6 +89,9 @@ test('adding and swapping a pick in as a short', () => {
         { id: 'a1b2', quoteIndex: 3, speaker: 'Ana', startMs: 0, endMs: 20000, headline: 'H', title: 'T', synthetic: true },
         { id: 'c3d4', quoteIndex: null, speaker: 'Ana', startMs: 70000, endMs: 85000, headline: 'H2', title: 'T2', synthetic: false },
     ];
+    const drafted = { ...s, headline: 'He *saw* it', title: 'The night he saw it' };
+    assert.equal(suggestionToShort(drafted, 'new2').headline, 'He *saw* it', 'a pick carries its drafted headline');
+    assert.equal(swapIn(items, 'a1b2', drafted)[0].title, 'The night he saw it', 'and its title when swapped in');
     const swapped = swapIn(items, 'a1b2', s);
     assert.deepEqual(swapped[0], { id: 'a1b2', quoteIndex: null, speaker: 'Ben', startMs: 60000, endMs: 90000, headline: '', title: '', synthetic: true });
     assert.deepEqual(swapped[1], items[1]);
