@@ -26,7 +26,7 @@ const MAX_ITEMS = 40;               // the notes allow up to 40 key quotes
 const MIN_LEAD_MS = 30 * 60_000;    // the first scheduled short, at the earliest
 const MAX_LEAD_MS = 180 * 24 * 60 * 60_000;
 
-type Mode = 'pick' | 'titles' | 'render' | 'upload';
+type Mode = 'pick' | 'titles' | 'render' | 'make' | 'upload';
 
 function episodeRef(id: string) {
     if (!/^[\w-]{10,}$/.test(id)) throw new HttpError(400, 'Not a valid episode ID');
@@ -65,7 +65,7 @@ const approved = (item: ShortItem, shorts: EpisodeShorts, episode: Episode) =>
 
 export async function requestShorts(id: string, body: { mode?: unknown; firstAt?: unknown; timeZone?: unknown; direction?: unknown }) {
     const mode = body.mode as Mode;
-    if (!['pick', 'titles', 'render', 'upload'].includes(mode)) throw new HttpError(400, 'Not a shorts job');
+    if (!['pick', 'titles', 'render', 'make', 'upload'].includes(mode)) throw new HttpError(400, 'Not a shorts job');
     const firstAt = Number(body.firstAt);
     if (mode === 'upload' && (!Number.isFinite(firstAt) || firstAt < Date.now() + MIN_LEAD_MS || firstAt > Date.now() + MAX_LEAD_MS)) {
         throw new HttpError(400, 'Pick a time for the first short at least half an hour from now');
@@ -77,6 +77,7 @@ export async function requestShorts(id: string, body: { mode?: unknown; firstAt?
     }
     const directionText = typeof direction === 'string' ? direction.trim() : '';
     const ref = episodeRef(id);
+    let textsMissing = false;
     await adminDb().runTransaction(async tx => {
         const episode = (await tx.get(ref)).data() as Episode | undefined;
         if (!episode) throw new HttpError(404, 'Episode not found');
@@ -101,6 +102,14 @@ export async function requestShorts(id: string, body: { mode?: unknown; firstAt?
         if (mode === 'render' && !items.some(i => !i.youtube && !current(i, shorts!, episode))) {
             throw new HttpError(409, 'Every short is already made');
         }
+        if (mode === 'make') {
+            // One button for the texts and the drawing: the missing headlines and titles first, then every short not
+            // made from what is on the page now.
+            textsMissing = items.some(i => !i.youtube && (!i.headline.trim() || !i.title.trim()));
+            if (!textsMissing && !items.some(i => !i.youtube && !current(i, shorts!, episode))) {
+                throw new HttpError(409, 'Every short is already made from what is on the page');
+            }
+        }
         if (mode === 'upload') {
             // One a day, in the order on the page, after any already scheduled.
             let n = 0;
@@ -115,7 +124,8 @@ export async function requestShorts(id: string, body: { mode?: unknown; firstAt?
     });
     try {
         // Only the titles and picks cost money (Claude); drawing and scheduling do not.
-        const cost = mode === 'titles' ? ESTIMATE_USD.shortsTitles : mode === 'pick' ? ESTIMATE_USD.shortsPick : 0;
+        const cost = mode === 'titles' || (mode === 'make' && textsMissing) ? ESTIMATE_USD.shortsTitles
+            : mode === 'pick' ? ESTIMATE_USD.shortsPick : 0;
         await withinDailyLimit(mode === 'pick' ? 'shorts picks' : 'shorts titles', cost, () => startShorts(id, mode));
     } catch (error) {
         const message = `Could not start the shorts job: ${(error as Error).message}`;

@@ -199,3 +199,29 @@ under 1.5 s keeps the name before it).
 
 **Not changed.** The key quotes themselves (they also feed the quote cards and social posts), headlines and titles,
 upload and scheduling.
+
+## Found by themselves, made with one button (3 December 2026)
+
+**Why.** Tom: "the shorts first shows the quotes, not the shorts… Right now it's confusing and shorts need to be made
+twice". The headline is burned into the video (`sameRender` compares it), and headlines were written after a short could
+already be drawn, so writing them afterwards marked the short "Changed since it was made" and it was drawn again.
+
+**The flow now** (`components/studio/shorts.tsx`):
+
+1. **Shorts to make.** Once a final cut is ready, Claude finds them by itself: the last step of `podcast_edit_render.yml`
+   and `podcast_final.yml` runs `agent/src/podcast/autoShorts.ts`, which starts `podcast_shorts.yml` in pick mode only
+   when the notes are approved, the final cut is current, no shorts job runs, the picks were not already found on this
+   final cut (`shorts.suggestedFor`, its `finishedAt`) and no short is chosen yet (`autoPickProblem`, `lib/shorts.ts`,
+   tested); it reserves $0.85 against the daily limit first, and a refusal or failure never fails the final cut. It
+   never replaces shorts already chosen. **Find shorts to make** (or **Find again**, with direction) does the same by
+   hand.
+2. **Each pick comes with a headline and a title**, drafted in the same run (`draftTexts`, the titles' own prompt, for
+   every idea kept), shown on the pick and carried onto the short when it is added, swapped in or taken by ticking a
+   key quote. They can be edited before anything is drawn.
+3. **Key quotes** are folded away below the picks ("Or make one from a key quote").
+4. **Crop**, then the shorts in their order, then **one button**: "Create N shorts and write headlines and titles"
+   (mode `make`): Claude writes any headline or title still empty, then every short not made from what is on the page
+   is drawn; those already made stay. It reads "Remake N changed shorts" once some are made, and costs only the texts
+   it writes (`shortsTitles`). The modes `titles` and `render` stay for the job's own use and by hand.
+5. **Checkpoint E** as before: watch, approve each, schedule. Approval stays the gate for the social posts
+   (D-2026-11-23-swc-autopost).

@@ -1,5 +1,7 @@
 # Spec 005 step 14: Shorts from the key quotes (agent/src/podcast/shorts.ts, docs/specs/013-shorts.md).
-# mode "titles": Claude writes headlines and titles for the key quotes picked; "render": draws the shorts that changed;
+# mode "pick": Claude finds whole ideas to make, each with a drafted headline and title (also started by itself once a
+# final cut is ready: agent/src/podcast/autoShorts.ts); "make": the Studio's one button, writes any missing headlines
+# and titles, then draws the shorts that changed; "titles": the headlines and titles alone; "render": the drawing alone;
 # "upload": schedules the shorts approved at Checkpoint E on YouTube, one a day. Started from the
 # show notes page, or by hand from the Actions tab with the episode ID. With debug_short (a short's number as the
 # Studio lists it, or its id) and mode "render", it makes only that short, timing each step and printing ffmpeg's own
@@ -18,7 +20,7 @@ on:
         description: 'Episode ID (the Drive file ID in the Podcast Studio URL)'
         required: true
       mode:
-        description: 'titles, render, upload or compare'
+        description: 'pick, make, titles, render, upload or compare'
         required: true
         default: 'render'
       debug_short:
@@ -57,7 +59,7 @@ jobs:
       run: npm ci
 
     - name: Install ffmpeg
-      if: inputs.mode == 'render' || inputs.mode == 'compare'
+      if: inputs.mode == 'render' || inputs.mode == 'make' || inputs.mode == 'compare'
       uses: ./.github/actions/ffmpeg
 
     - name: Compare Shorts
