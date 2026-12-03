@@ -387,3 +387,21 @@ pages but not their runs until they reach `main`.
 - "Update links" once the episode is on YouTube.
 - The same files to other platforms (`docs/BACKLOG.md`, Distribution).
 - Clips in the audio podcast feed as bonus episodes.
+
+## Found by themselves, made with one button (3 December 2026)
+
+The same shape as the Shorts (spec 013, "Found by themselves, made with one button"), at Tom's word:
+
+1. **Clips to make.** Once a final cut is ready, Claude's suggestions are found by themselves: the last step of
+   `podcast_edit_render.yml` and `podcast_final.yml` runs `agent/src/podcast/autoPicks.ts`, which starts
+   `podcast_clips.yml` in pick mode under the same rules as the Shorts (`autoPickProblem`: notes approved, final cut
+   current, no clips job running, not already found on this final cut (`clips.suggestedFor`), no clip chosen yet),
+   after reserving $0.45 against the daily limit. **Find clips to make** (or **Find again**, with direction) does it by
+   hand. The suggestions come first on the page.
+2. **The chapters** are folded away below them ("Or make one from a chapter"); marking a clip on the player stays.
+3. **One button below the clips** (mode `make`): Claude writes the texts of every clip missing any, every clip not
+   cut as it is on the page is cut, and the thumbnail moments are found for every clip whose are missing or stale,
+   in one run (the 180-minute limit of `render`). Clips already made stay as they are; a clip that cannot be made is a
+   warning and the moments of the others are still found. It costs the texts and moments it makes. The modes
+   `titles`, `render` and `moments` stay; `moments` with one frame is still "Use this moment" on a clip.
+4. **Checkpoint F** and scheduling as before.

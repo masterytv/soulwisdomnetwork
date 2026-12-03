@@ -1,8 +1,11 @@
-// Clips of 5 to 15 minutes beside the Shorts (docs/specs/025-clips.md), from the final cut. Five jobs, picked by
+// Clips of 5 to 15 minutes beside the Shorts (docs/specs/025-clips.md), from the final cut. Six jobs, picked by
 // CLIPS_MODE:
 //   pick     Claude reads the final cut, with the chapters as hints, and suggests self-contained topics,
 //            best first, each with a working title, a score, its opening words and a reason; code checks
-//            each opening is where Claude says and places it on whole thoughts (lib/clipPicks.ts)
+//            each opening is where Claude says and places it on whole thoughts (lib/clipPicks.ts). Also started by
+//            itself once a final cut is ready (autoPicks.ts)
+//   make     the Studio's one button (Tom, 3 December 2026): titles for the clips missing any, then render for those
+//            that changed, then moments for those whose are missing or stale, in one run
 //   titles   Claude writes the YouTube title, description, thumbnail title and the thumbnail's feeling for
 //            each clip missing any of them, filling only what is empty
 //   render   cuts each clip that changed from the final cut, 16:9 with a half-second fade at each end (clipsRender.ts)
@@ -46,7 +49,7 @@ import { NOTES_EFFORT, NOTES_MODEL } from './notesDraft';
 import { describeError, failureSubject, sendEmail } from './notify';
 import { loadSettings, storageBucket } from './settings';
 
-type Mode = 'pick' | 'titles' | 'render' | 'moments' | 'upload';
+type Mode = 'pick' | 'titles' | 'render' | 'moments' | 'make' | 'upload';
 // YouTube needs a scheduled time comfortably in the future.
 const MIN_LEAD_MS = 10 * 60_000;
 // Our caption track, told apart from any added by hand in YouTube Studio (as on the episode).
@@ -61,7 +64,7 @@ function required(name: string) {
 const episodeId = required('EPISODE_ID');
 if (!/^[\w-]{10,}$/.test(episodeId)) throw new Error(`Not a valid episode ID: ${episodeId}`);
 const mode = required('CLIPS_MODE') as Mode;
-if (!['pick', 'titles', 'render', 'moments', 'upload'].includes(mode)) throw new Error(`Not a clips job: ${mode}`);
+if (!['pick', 'titles', 'render', 'moments', 'make', 'upload'].includes(mode)) throw new Error(`Not a clips job: ${mode}`);
 // "Use this moment": one clip's frame chosen by hand, as <clip id>@<ms on the final cut>.
 const handPick = /^([\w-]{4,40})@(\d{1,9})$/.exec(process.env.CLIPS_MOMENT?.trim() ?? '');
 const alert = loadAlert();
@@ -212,9 +215,14 @@ async function writeTexts(episode: Episode, words: TimedWord[]) {
 }
 
 // Cuts each clip that changed since it was made. One that cannot be made is reported and the rest still are.
+const toRender = (episode: Episode) =>
+    episode.clips!.items.filter(i => !i.youtube && !sameClipRender(i.render, clipRenderInputs(i, finalAtOf(episode))));
+const toFindMoments = (episode: Episode) => episode.clips!.items.map(withClipDefaults)
+    .filter(i => !i.youtube && i.thumbText.trim() && !sameMoments(i.moments?.inputs, momentInputs(i, finalAtOf(episode))));
+
 async function render(episode: Episode) {
     const finalAt = finalAtOf(episode);
-    const todo = episode.clips!.items.filter(i => !i.youtube && !sameClipRender(i.render, clipRenderInputs(i, finalAt)));
+    const todo = toRender(episode);
     if (!todo.length) throw new Error('Every clip is already made; change one first');
     const input = await finalCutUrl(episode);
     const warnings: string[] = [];
@@ -284,7 +292,7 @@ async function moments(episode: Episode, words: TimedWord[]) {
         }, true);
         return { usd: 0, warnings: hand.cutoutPath ? [] : ['Nobody could be cut out of that frame; the thumbnail shows the title alone.'] };
     }
-    const todo = items.filter(i => !i.youtube && i.thumbText.trim() && !sameMoments(i.moments?.inputs, momentInputs(i, finalAt)));
+    const todo = toFindMoments(episode);
     if (!todo.length) throw new Error('Every clip with a thumbnail title already has its moments');
     const [lines, durationMs] = [await reviewedLines(episode), Math.round((episode.final!.durationSeconds ?? 0) * 1000)];
     const turns = finalTurns(lines, words, durationMs);
@@ -424,6 +432,33 @@ async function schedule(episode: Episode, words: TimedWord[]) {
     return { scheduled, warnings };
 }
 
+// Fills only what is still empty, on the clips as they are now. The version bump stops an open page from saving its
+// older copy over the new texts.
+async function saveTexts(texts: Map<string, Texts>, usd: number, extra: Record<string, unknown>) {
+    await db.runTransaction(async tx => {
+        const clips = ((await tx.get(ref)).data() as Episode).clips!;
+        tx.update(ref, {
+            ...extra,
+            'clips.items': clips.items.map(i => {
+                const t = texts.get(i.id);
+                if (!t) return i;
+                return {
+                    ...i,
+                    title: i.title.trim() ? i.title : t.title,
+                    description: i.description.trim() ? i.description : t.description,
+                    thumbText: i.thumbText.trim() ? i.thumbText : t.thumbText,
+                    thumbFeeling: i.thumbFeeling?.length ? i.thumbFeeling : t.feeling,
+                };
+            }),
+            'clips.version': (clips.version ?? 0) + 1,
+            'costs.items': FieldValue.arrayUnion({ item: 'clips_titles', usd, at: new Date() }),
+            'costs.totalUsd': FieldValue.increment(usd),
+        });
+    });
+}
+
+const reread = async () => (await ref.get()).data() as Episode;
+
 async function main() {
     settings = await loadSettings(db);
     notesPage = `${settings.studioUrl}/admin/podcast/${episodeId}/notes#clips`;
@@ -449,6 +484,7 @@ async function main() {
         await ref.update({
             ...done,
             'clips.suggestions': suggestions,
+            'clips.suggestedFor': finalAtOf(episode),
             'clips.unverified': unverified,
             'clips.warnings': warnings,
             'costs.items': FieldValue.arrayUnion({ item: 'clips_pick', usd, at: new Date() }),
@@ -465,6 +501,48 @@ async function main() {
             notesPage,
             ...(warnings.length ? ['', 'Check:', ...warnings.map(w => `  - ${w}`)] : []),
         ].join('\n'));
+        return;
+    }
+
+    if (mode === 'make') {
+        // One button: what each step needs is read again after the step before, which may have filled it in.
+        const warnings: string[] = [];
+        if (episode.clips!.items.some(i => !i.youtube && needsTexts(i))) {
+            console.log(`✍️  Titles and descriptions for the clips of ${episode.title}`);
+            const t = await withRetry('Claude', () => writeTexts(episode, words), 3);
+            await saveTexts(t.texts, t.usd, { updatedAt: FieldValue.serverTimestamp() });
+            warnings.push(...t.warnings);
+        }
+        let made = 0;
+        let now = await reread();
+        if (toRender(now).length) {
+            // A clip that cannot be made is a warning; the moments of the others are still found.
+            try {
+                const r = await render(now);
+                made = r.done;
+                warnings.push(...r.warnings);
+            } catch (error) {
+                warnings.push((error as Error).message);
+            }
+            now = await reread();
+        }
+        let usd = 0;
+        if (toFindMoments(now).length) {
+            const m = await moments(now, words);
+            usd = m.usd;
+            warnings.push(...m.warnings);
+        }
+        await ref.update({
+            ...done, 'clips.warnings': warnings,
+            ...(usd ? { 'costs.items': FieldValue.arrayUnion({ item: 'clips_moments', usd, at: new Date() }), 'costs.totalUsd': FieldValue.increment(usd) } : {}),
+        });
+        if (made) {
+            await sendEmail({ alert }, `Clips ready to review: ${episode.title}`, [
+                `${made} clip${made === 1 ? ' is' : 's are'} made for "${episode.title}", with their titles and thumbnail moments. Watch, pick their thumbnails and approve them (Checkpoint F):`,
+                notesPage,
+                ...(warnings.length ? ['', 'Check:', ...warnings.map(w => `  - ${w}`)] : []),
+            ].join('\n'));
+        }
         return;
     }
 
@@ -492,29 +570,7 @@ async function main() {
 
     console.log(`✍️  Titles and descriptions for the clips of ${episode.title}`);
     const { texts, usd, warnings } = await withRetry('Claude', () => writeTexts(episode, words), 3);
-    // Fills only what is still empty, on the clips as they are now. The version bump stops an open page
-    // from saving its older copy over the new texts.
-    await db.runTransaction(async tx => {
-        const clips = ((await tx.get(ref)).data() as Episode).clips!;
-        tx.update(ref, {
-            ...done,
-            'clips.items': clips.items.map(i => {
-                const t = texts.get(i.id);
-                if (!t) return i;
-                return {
-                    ...i,
-                    title: i.title.trim() ? i.title : t.title,
-                    description: i.description.trim() ? i.description : t.description,
-                    thumbText: i.thumbText.trim() ? i.thumbText : t.thumbText,
-                    thumbFeeling: i.thumbFeeling?.length ? i.thumbFeeling : t.feeling,
-                };
-            }),
-            'clips.version': (clips.version ?? 0) + 1,
-            'clips.warnings': warnings,
-            'costs.items': FieldValue.arrayUnion({ item: 'clips_titles', usd, at: new Date() }),
-            'costs.totalUsd': FieldValue.increment(usd),
-        });
-    });
+    await saveTexts(texts, usd, { ...done, 'clips.warnings': warnings });
 }
 
 main().catch(async error => {
@@ -524,7 +580,7 @@ main().catch(async error => {
         'clips.status': 'failed', 'clips.error': message, 'clips.finishedAt': FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
     }).catch(() => {});
-    const what = { pick: 'Suggesting clips', titles: 'Writing the clips\' titles', render: 'Making the clips', moments: 'Finding thumbnail moments', upload: 'Scheduling the clips' }[mode];
+    const what = { pick: 'Suggesting clips', titles: 'Writing the clips\' titles', render: 'Making the clips', moments: 'Finding thumbnail moments', make: 'Making the clips', upload: 'Scheduling the clips' }[mode];
     await sendEmail({ alert }, failureSubject(`Clips failed: ${episodeId}`, message),
         `${what} did not finish.\n\n${describeError(message)}\n\nTry again from the show notes page: ${notesPage}${runUrl ? `\n\nRun log: ${runUrl}` : ''}`);
     process.exit(1);

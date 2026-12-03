@@ -1,13 +1,14 @@
 "use client";
 
 // Clips on the show notes page (docs/specs/025-clips.md): 5 to 15 minute stretches of the final cut, each about
-// one topic, for posting on YouTube beside the Shorts. The chapters are offered as clips (one, or joined with the
-// next), and Claude suggests topics on request; the producer can also mark their own on the player. Each clip's
-// ends move by clicking a word near them; its title, description, thumbnail title and the feeling its thumbnail
-// shows are typed here or written by Claude. Edits save as they go. Make clips cuts them from the final cut; Find
-// thumbnail moments finds the main speaker's most expressive moments that fit each title, and the "Soul Wisdom Clips"
-// thumbnail is drawn here from one of them (ClipThumb) and saved; each made clip is approved at Checkpoint F.
-// Scheduling on YouTube is stage 4.
+// one topic, for posting on YouTube beside the Shorts. In order (Tom, 3 December 2026): Claude's suggestions, found by
+// themselves once the final cut is ready (or with Find clips to make); the chapters, folded away below, offered as
+// clips (one, or joined with the next); the producer can also mark their own on the player. Each clip's ends move by
+// clicking a word near them; its title, description, thumbnail title and the feeling its thumbnail shows are typed
+// here or written by Claude. Edits save as they go. One button below the clips writes the missing texts, cuts the
+// clips that changed from the final cut and finds the thumbnail moments (the main speaker's most expressive moments
+// that fit each title); the "Soul Wisdom Clips" thumbnail is drawn here from one of them (ClipThumb) and saved; each
+// made clip is approved at Checkpoint F, then scheduled on YouTube.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorNote } from "@/components/studio/ErrorNote";
@@ -37,9 +38,20 @@ const pick = (i: ClipEdit): ClipEdit => ({
 });
 
 const WORKING: Record<string, string> = {
-    pick: "Suggesting clips…", titles: "Writing titles and descriptions…", render: "Making the clips…", moments: "Finding thumbnail moments…",
-    upload: "Scheduling on YouTube…",
+    pick: "Finding clips to make…", titles: "Writing titles and descriptions…", render: "Making the clips…", moments: "Finding thumbnail moments…",
+    make: "Writing the texts, making the clips and finding their thumbnail moments…", upload: "Scheduling on YouTube…",
 };
+
+// The one button's words: what it will do to the clips on the page.
+function makeLabel(toMake: number, needText: number, toFind: number, anyMade: boolean) {
+    const n = Math.max(toMake, needText);
+    const s = (k: number) => (k === 1 ? "" : "s");
+    if (!n && !toFind) return "Every clip is made";
+    if (!n) return `Find thumbnail moments (${toFind})`;
+    if (!toMake) return `Write the texts of ${needText} clip${s(needText)} and find their thumbnails`;
+    if (!needText) return anyMade ? `Remake ${toMake} changed clip${s(toMake)}` : `Create ${toMake} clip${s(toMake)} and their thumbnails`;
+    return `Create ${n} clip${s(n)} with titles, descriptions and thumbnails`;
+}
 const needsTexts = (i: ClipEdit) => !i.title.trim() || !i.description.trim() || !i.thumbText.trim() || !i.thumbFeeling.length;
 
 const LENGTH_NOTE: Record<ClipLength, string> = {
@@ -120,7 +132,7 @@ export function Clips({ episodeId, enabled }: { episodeId: string; enabled: bool
         return () => clearInterval(timer);
     }, [working, load]);
 
-    async function start(mode: "pick" | "titles" | "render" | "moments" | "upload", hand?: { clip: string; atMs: number }) {
+    async function start(mode: "pick" | "make" | "moments" | "upload", hand?: { clip: string; atMs: number }) {
         setStarting(true);
         try {
             if (!(await flush())) throw new Error("Your changes could not be saved; fix that first");
@@ -219,6 +231,8 @@ export function Clips({ episodeId, enabled }: { episodeId: string; enabled: bool
     const onYoutube = (i: ClipEdit) => !!byId.get(i.id)?.youtube;
     const toMake = items.filter(i => !onYoutube(i) && !made(i) && canMake(i.endMs - i.startMs)).length;
     const toFind = items.filter(i => !onYoutube(i) && i.thumbText.trim() && !sameMoments(byId.get(i.id)?.moments?.inputs, momentInputs(i, finalAt))).length;
+    const anyMade = items.some(i => byId.get(i.id)?.render);
+    const makeJob = view?.job === "make" || view?.job === "titles" || view?.job === "render" || view?.job === "moments";
     const brand = useBrand();
     const waiting = items.filter(i => {
         const v = byId.get(i.id);
@@ -235,9 +249,9 @@ export function Clips({ episodeId, enabled }: { episodeId: string; enabled: bool
     return (
         <div className="flex flex-col gap-4">
             <p className="text-xs text-gray-400">
-                Add a chapter as a clip, join it with the next, add one of Claude&apos;s suggestions, or mark your own on the player.
-                5 to 15 minutes about one topic is the aim. Click a word near either end to move that end there. Making the clips
-                and scheduling them on YouTube come next.
+                Add Claude&apos;s suggestions, a chapter (or one joined with the next), or mark your own on the player: 5 to 15
+                minutes about one topic is the aim. Click a word near either end to move that end there, then one button below
+                the clips makes them all.
                 <span className="ml-2">
                     {saveState === "saving" ? "Saving…" : saveState === "unsaved" ? "Unsaved" : saveState === "error" ? "" : items.length ? "Saved" : ""}
                 </span>
@@ -245,91 +259,24 @@ export function Clips({ episodeId, enabled }: { episodeId: string; enabled: bool
             <ErrorNote title="Your changes were not saved" message={saveError} />
             {view.status === "failed" && <ErrorNote title="The clips job failed" message={view.error} />}
             {view.warnings.map(w => <p key={w} className="text-xs text-amber-300">{w}</p>)}
-            <div className="flex flex-wrap items-center gap-3">
-                <button onClick={() => start("titles")} disabled={working || starting || !needText} className={secondary}
-                    title="Claude writes the title, description, thumbnail title and feeling of each clip missing any; clear a field to have it rewritten">
-                    {working && view.job === "titles" ? WORKING.titles : `Write titles and descriptions${needText ? ` (${needText})` : ""}`}
-                </button>
-                <button onClick={() => start("render")} disabled={working || starting || !toMake} className={primary}
-                    title="Cuts each clip that changed from the final cut, with a half-second fade at each end">
-                    {working && view.job === "render" ? WORKING.render : `Make ${toMake || ""} clip${toMake === 1 ? "" : "s"}`.replace("  ", " ")}
-                </button>
-                <button onClick={() => start("moments")} disabled={working || starting || !toFind} className={secondary}
-                    title="For each clip with a thumbnail title: Claude looks at the main speaker's most expressive moments and the best are cut out">
-                    {working && view.job === "moments" ? WORKING.moments : `Find thumbnail moments${toFind ? ` (${toFind})` : ""}`}
-                </button>
-                {working && <span className="text-xs text-sky-300">{WORKING[view.job ?? ""] ?? "Working…"} {view.job === "render" ? "A few minutes a clip; you get an email. " : ""}This page updates by itself.</span>}
-                {view.finishedAt && !working && <span className="text-xs text-gray-400">Last job {ago(view.finishedAt)}</span>}
-            </div>
 
-            {finalUrl && (
-                <div className="flex flex-col gap-2">
-                    <video ref={player} src={finalUrl} controls preload="metadata" onTimeUpdate={onTime} onPause={() => setPreviewing(null)}
-                        className="w-full max-w-3xl rounded-xl bg-black aspect-video" />
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-gray-400">
-                        {marking === null ? (
-                            <button onClick={() => player.current && setMarking(Math.round(player.current.currentTime * 1000))} disabled={full} className={secondary}>
-                                Start a clip here
-                            </button>
-                        ) : (
-                            <>
-                                <span className="text-amber-300">Clip starting at {mmss(marking)}: play to where it should end</span>
-                                <button onClick={markEnd} className={secondary}>End the clip here</button>
-                                <button onClick={() => setMarking(null)} className={secondary}>Cancel</button>
-                            </>
-                        )}
-                        {previewing && <span className="text-amber-300">Previewing on the final cut</span>}
-                    </div>
-                </div>
-            )}
-
-            {view.chapters.length > 0 && (
-                <div className="flex flex-col gap-2">
-                    <p className="text-sm text-gray-300">Chapters <span className="text-xs text-gray-400">(each one a topic; join a short one with the next)</span></p>
-                    <ul className="flex flex-col gap-1 max-h-96 overflow-y-auto pr-1">
-                        {view.chapters.map((c, i) => {
-                            const length = clipLength(c.endMs - c.startMs);
-                            const next = view.chapters[i + 1];
-                            const joined = next ? clipLength(next.endMs - c.startMs) : null;
-                            const added = hasChapterClip(items, i, 1);
-                            const addedJoined = !!next && hasChapterClip(items, i, 2);
-                            return (
-                                <li key={i} className={`flex flex-wrap items-center gap-2 text-xs rounded-lg px-2 py-1.5 ${added || addedJoined ? "bg-amber-500/10" : "hover:bg-white/5"}`}>
-                                    <div className="flex-1 min-w-[12rem]">
-                                        <p className="text-gray-200">{c.title}</p>
-                                        <p className="text-gray-400">
-                                            {mmss(c.startMs)} · <span className={lengthClass(length)}>{minutesOf(c.endMs - c.startMs)}</span>
-                                            {length === "short" || length === "too short" ? <span className="text-amber-300"> · short; join it with the next</span> : null}
-                                        </p>
-                                    </div>
-                                    <button onClick={() => preview(`chapter-${i}`, c.startMs, c.endMs)} className={secondary} aria-label={`Preview the chapter ${c.title}`}>▶</button>
-                                    <button onClick={() => addChapters(i, 1)} disabled={added || full || length === "too short" || length === "too long"} className={secondary}>
-                                        {added ? "Added" : "Add"}
-                                    </button>
-                                    {next && (
-                                        <button onClick={() => addChapters(i, 2)} disabled={addedJoined || full || joined === "too long"} className={secondary}
-                                            title={`With "${next.title}": ${minutesOf(next.endMs - c.startMs)}`}>
-                                            {addedJoined ? "Joined" : `Join with next (${minutesOf(next.endMs - c.startMs)})`}
-                                        </button>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </div>
-            )}
 
             <div className="flex flex-col gap-2">
                 <p className="text-sm text-gray-300">
-                    Claude&apos;s suggestions <span className="text-xs text-gray-400">(topics that stand on their own, best first, each with a score out of 10 and why)</span>
+                    1. Clips to make <span className="text-xs text-gray-400">(Claude&apos;s suggestions: topics that stand on their own, best first, each with a score out of 10 and why)</span>
+                </p>
+                <p className="text-xs text-gray-400">
+                    {working && view.job === "pick" ? "This page updates by itself."
+                        : view.suggestions.length ? "Add the ones you want." : "Claude finds them by itself once the final cut is ready. Or find them now:"}
                 </p>
                 <textarea value={direction ?? ""} maxLength={CLIP_DIRECTION_MAX} rows={2} aria-label="Direction for Claude's suggestions"
                     placeholder="Optional: e.g. favour the personal stories, or keep them under 10 minutes"
                     disabled={working} onChange={e => setDirection(e.target.value)} className={input} />
-                <div>
-                    <button onClick={() => start("pick")} disabled={working || starting} className={secondary}>
-                        {working && view.job === "pick" ? WORKING.pick : view.suggestions.length ? "Suggest clips again" : "Suggest clips"}
+                <div className="flex flex-wrap items-center gap-3">
+                    <button onClick={() => start("pick")} disabled={working || starting} className={view.suggestions.length || items.length ? secondary : primary}>
+                        {working && view.job === "pick" ? WORKING.pick : view.suggestions.length ? "Find again" : "Find clips to make"}
                     </button>
+                    <span className="text-xs text-gray-400">About $0.45, within the daily limit.</span>
                 </div>
                 {view.suggestions.length > 0 && (
                     <ul className="flex flex-col gap-1 max-h-[32rem] overflow-y-auto pr-1">
@@ -359,6 +306,68 @@ export function Clips({ episodeId, enabled }: { episodeId: string; enabled: bool
                 )}
             </div>
 
+            {view.chapters.length > 0 && (
+                <details className="flex flex-col gap-2">
+                    <summary className="text-sm text-gray-300 cursor-pointer">Or make one from a chapter <span className="text-xs text-gray-400">(each one a topic; join a short one with the next)</span></summary>
+                    <ul className="flex flex-col gap-1 max-h-96 overflow-y-auto pr-1 mt-2">
+                        {view.chapters.map((c, i) => {
+                            const length = clipLength(c.endMs - c.startMs);
+                            const next = view.chapters[i + 1];
+                            const joined = next ? clipLength(next.endMs - c.startMs) : null;
+                            const added = hasChapterClip(items, i, 1);
+                            const addedJoined = !!next && hasChapterClip(items, i, 2);
+                            return (
+                                <li key={i} className={`flex flex-wrap items-center gap-2 text-xs rounded-lg px-2 py-1.5 ${added || addedJoined ? "bg-amber-500/10" : "hover:bg-white/5"}`}>
+                                    <div className="flex-1 min-w-[12rem]">
+                                        <p className="text-gray-200">{c.title}</p>
+                                        <p className="text-gray-400">
+                                            {mmss(c.startMs)} · <span className={lengthClass(length)}>{minutesOf(c.endMs - c.startMs)}</span>
+                                            {length === "short" || length === "too short" ? <span className="text-amber-300"> · short; join it with the next</span> : null}
+                                        </p>
+                                    </div>
+                                    <button onClick={() => preview(`chapter-${i}`, c.startMs, c.endMs)} className={secondary} aria-label={`Preview the chapter ${c.title}`}>▶</button>
+                                    <button onClick={() => addChapters(i, 1)} disabled={added || full || length === "too short" || length === "too long"} className={secondary}>
+                                        {added ? "Added" : "Add"}
+                                    </button>
+                                    {next && (
+                                        <button onClick={() => addChapters(i, 2)} disabled={addedJoined || full || joined === "too long"} className={secondary}
+                                            title={`With "${next.title}": ${minutesOf(next.endMs - c.startMs)}`}>
+                                            {addedJoined ? "Joined" : `Join with next (${minutesOf(next.endMs - c.startMs)})`}
+                                        </button>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </details>
+            )}
+
+            {finalUrl && (
+                <div className="flex flex-col gap-2">
+                    <video ref={player} src={finalUrl} controls preload="metadata" onTimeUpdate={onTime} onPause={() => setPreviewing(null)}
+                        className="w-full max-w-3xl rounded-xl bg-black aspect-video" />
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-gray-400">
+                        {marking === null ? (
+                            <button onClick={() => player.current && setMarking(Math.round(player.current.currentTime * 1000))} disabled={full} className={secondary}>
+                                Start a clip here
+                            </button>
+                        ) : (
+                            <>
+                                <span className="text-amber-300">Clip starting at {mmss(marking)}: play to where it should end</span>
+                                <button onClick={markEnd} className={secondary}>End the clip here</button>
+                                <button onClick={() => setMarking(null)} className={secondary}>Cancel</button>
+                            </>
+                        )}
+                        {previewing && <span className="text-amber-300">Previewing on the final cut</span>}
+                    </div>
+                </div>
+            )}
+
+            {items.length > 0 && (
+                <p className="text-sm text-gray-300">
+                    2. Your clips <span className="text-xs text-gray-400">(scheduled in this order)</span>
+                </p>
+            )}
             {items.map((item, n) => (
                 <ClipCard key={item.id} n={n} count={items.length} item={item} view={byId.get(item.id)}
                     chapterTitles={item.source.kind === "chapter"
@@ -373,6 +382,22 @@ export function Clips({ episodeId, enabled }: { episodeId: string; enabled: bool
                     onApprove={ok => approve(item.id, ok)} />
             ))}
             {full && <p className="text-xs text-amber-300">{MAX_CLIPS} clips is the most an episode can have.</p>}
+
+            {items.length > 0 && (
+                <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <button onClick={() => start("make")} disabled={working || starting || (!toMake && !needText && !toFind)} className={primary}>
+                            {working && makeJob ? WORKING.make : makeLabel(toMake, needText, toFind, anyMade)}
+                        </button>
+                        {view.finishedAt && !working && <span className="text-xs text-gray-400">Last job {ago(view.finishedAt)}</span>}
+                    </div>
+                    <p className="text-xs text-gray-400">
+                        {working && makeJob
+                            ? "A few minutes a clip; you get an email. This page updates by itself."
+                            : "Claude writes any missing title, description, thumbnail title and feeling (clear one to have it rewritten), every clip not yet cut as it is on this page is cut from the final cut with a half-second fade at each end, and the main speaker's most expressive moments that fit each thumbnail title are found. Clips already made stay as they are."}
+                    </p>
+                </div>
+            )}
 
             {items.some(i => byId.get(i.id)?.approved || byId.get(i.id)?.youtube) && (
                 <div className="border-t border-studio-line pt-4 flex flex-col gap-3">
@@ -494,7 +519,7 @@ function ClipCard({ n, count, item, view, chapterTitles, onChange, onEnds, onMov
                         className={`w-full aspect-video rounded-lg bg-black ${made ? "" : "opacity-50"}`} />
                 ) : (
                     <div className="w-full aspect-video rounded-lg bg-black/40 border border-dashed border-studio-line flex items-center justify-center text-xs text-gray-400">
-                        Not made yet: Make clips
+                        Not made yet: the button below the clips makes it
                     </div>
                 )}
                 {view?.render && !made && <p className="text-xs text-amber-300">Changed since it was made; make it again.</p>}

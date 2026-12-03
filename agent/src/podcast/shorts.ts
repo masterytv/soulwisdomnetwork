@@ -4,7 +4,7 @@
 //            line that works cold, ending once the idea has landed; shortIdeas.ts), best first, each with a score
 //            out of 10, its opening words, the idea and why, following the producer's direction if given
 //            and, since 3 December 2026, a drafted headline and title for each; it also runs by itself once a final
-//            cut is ready (autoShorts.ts)
+//            cut is ready (autoPicks.ts)
 //   titles   Claude writes a headline and a YouTube title for each short the producer picked
 //            from the key quotes and has not given both yet
 //   make     the two below in one run (Tom, 3 December 2026: the headline is burned into the short, so writing it

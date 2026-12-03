@@ -19,10 +19,10 @@ concurrency:
   group: podcast-final-${{ inputs.episode_id }}
   cancel-in-progress: false
 
-# The jobs use their own keys; the GitHub token reads this repository and starts the shorts picks.
+# The jobs use their own keys; the GitHub token reads this repository and starts the shorts and clips picks.
 permissions:
   contents: read
-  actions: write   # starts the shorts picks once the final cut is ready
+  actions: write   # starts the shorts and clips picks once the final cut is ready
 
 jobs:
   final:
@@ -61,17 +61,17 @@ jobs:
         GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: npx tsx agent/src/podcast/final.ts
 
-    # Once the final cut is ready, Claude finds the shorts to make by itself (agent/src/podcast/autoShorts.ts: only when
+    # Once the final cut is ready, Claude finds the shorts and clips to make by itself (agent/src/podcast/autoPicks.ts: only when
     # none is chosen yet and the picks were not already found on this final cut, within the daily limit). The picks run
-    # as their own Podcast Shorts run, started here. Never fails this job: the Studio still has Find shorts to make.
-    - name: Find shorts to make
+    # as their own Podcast Shorts and Clips runs, started here. Never fails this job: the Studio still has its Find buttons.
+    - name: Find shorts and clips to make
       if: ${{ success() }}
       continue-on-error: true
       env:
         EPISODE_ID: ${{ inputs.episode_id }}
         PODCAST_SA_JSON: ${{ secrets.PODCAST_SA_JSON }}
         GITHUB_TOKEN: ${{ github.token }}
-      run: npx tsx agent/src/podcast/autoShorts.ts
+      run: npx tsx agent/src/podcast/autoPicks.ts
 
     # Only when the step above was cancelled or killed before it could record how it ended: marks the job
     # stopped, so the Studio offers to try again at once (agent/src/podcast/jobStopped.ts).

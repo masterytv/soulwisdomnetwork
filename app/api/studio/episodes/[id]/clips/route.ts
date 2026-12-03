@@ -11,7 +11,7 @@ export const GET = handle<Context>(async (request, { params }) => {
     return Response.json(await getClips((await params).id));
 });
 
-// Starts the clips job: { mode: 'pick' | 'titles' | 'render' | 'moments', direction?, clip?, atMs? },
+// Starts the clips job: { mode: 'pick' | 'titles' | 'render' | 'moments' | 'make' | 'upload', direction?, clip?, atMs? },
 // or approves one made clip at Checkpoint F: { approve: clipId, approved: boolean }.
 export const POST = handle<Context>(async (request, { params }) => {
     const user = await requireRole(request, STUDIO_ROLES);
