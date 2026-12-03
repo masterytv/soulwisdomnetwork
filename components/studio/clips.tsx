@@ -215,6 +215,14 @@ export function Clips({ episodeId, enabled }: { episodeId: string; enabled: bool
         void video.play();
         video.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
+    // The frame for "Use this frame": the clip's own video when it has been played or paused past its start (it was cut
+    // from the clip's start, so its time plus the start is the final cut's), else the final cut player above.
+    const clipVideos = useRef(new Map<string, HTMLVideoElement>());
+    function frameMs(item: ClipEdit): number | null {
+        const own = clipVideos.current.get(item.id);
+        if (own && made(item) && own.currentTime > 0) return Math.min(item.endMs, item.startMs + Math.round(own.currentTime * 1000));
+        return player.current ? Math.round(player.current.currentTime * 1000) : null;
+    }
     function onTime() {
         const video = player.current;
         if (video && stopAt.current !== null && video.currentTime >= stopAt.current) {
@@ -374,9 +382,10 @@ export function Clips({ episodeId, enabled }: { episodeId: string; enabled: bool
                         ? view.chapters.slice(item.source.index, item.source.index + item.source.count).map(c => c.title) : []}
                     onChange={patch => setItem(item.id, patch)} onEnds={patch => void commit(items.map(i => (i.id === item.id ? { ...i, ...patch } : i)))}
                     onMove={by => move(item.id, by)} onRemove={() => remove(item)} onPreview={() => preview(item.id, item.startMs, item.endMs)}
+                    videoRef={el => { if (el) clipVideos.current.set(item.id, el); else clipVideos.current.delete(item.id); }}
                     made={made(item)} finalAt={finalAt} working={working || starting} saved={saveState === "saved"}
                     thumb={<ClipThumb episodeId={episodeId} item={item} view={byId.get(item.id)} finalAt={finalAt} brand={brand} working={working || starting}
-                        playerMs={() => (player.current ? Math.round(player.current.currentTime * 1000) : null)}
+                        playerMs={() => frameMs(item)}
                         onChange={patch => setItem(item.id, patch)} onUseMoment={atMs => start("moments", { clip: item.id, atMs })}
                         onSaved={() => load()} onError={setError} />}
                     onApprove={ok => approve(item.id, ok)} />
@@ -446,11 +455,12 @@ export function Clips({ episodeId, enabled }: { episodeId: string; enabled: bool
     );
 }
 
-function ClipCard({ n, count, item, view, chapterTitles, onChange, onEnds, onMove, onRemove, onPreview, made, working, saved, thumb, onApprove }: {
+function ClipCard({ n, count, item, view, chapterTitles, onChange, onEnds, onMove, onRemove, onPreview, made, working, saved, thumb, onApprove, videoRef }: {
     n: number; count: number; item: ClipEdit; view: ClipItemView | undefined; chapterTitles: string[];
     onChange: (patch: Partial<ClipEdit>) => void; onEnds: (patch: Partial<ClipEdit>) => void;
     onMove: (by: number) => void; onRemove: () => void; onPreview: () => void;
     made: boolean; finalAt: number; working: boolean; saved: boolean; thumb: React.ReactNode; onApprove: (approved: boolean) => void;
+    videoRef: (el: HTMLVideoElement | null) => void;
 }) {
     const duration = item.endMs - item.startMs;
     const length = clipLength(duration);
@@ -515,7 +525,7 @@ function ClipCard({ n, count, item, view, chapterTitles, onChange, onEnds, onMov
             <div className="flex flex-col gap-1.5 max-w-xl">
                 <span className="text-xs text-gray-400">The clip as made</span>
                 {view?.render ? (
-                    <video key={view.render.key} src={view.render.url} controls preload="metadata" playsInline
+                    <video ref={videoRef} key={view.render.key} src={view.render.url} controls preload="metadata" playsInline
                         className={`w-full aspect-video rounded-lg bg-black ${made ? "" : "opacity-50"}`} />
                 ) : (
                     <div className="w-full aspect-video rounded-lg bg-black/40 border border-dashed border-studio-line flex items-center justify-center text-xs text-gray-400">
