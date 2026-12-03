@@ -77,6 +77,20 @@ export function BuildPackage({ episodeId, enabled, upToDate, report, revision }:
     }, [enabled, load]);
 
     const rendering = !!render?.status && render.status in RENDERING;
+    // Stop: cancels the render's run on GitHub, if one is still going, and frees the episode to render again.
+    const [stopping, setStopping] = useState(false);
+    const stop = async () => {
+        if (!window.confirm("Stop this render? Its run on GitHub is cancelled, and you can export again straight away.")) return;
+        setStopping(true);
+        try {
+            await studioFetch(`/api/studio/episodes/${episodeId}/edit-render`, { method: "DELETE" });
+            await load();
+        } catch (e) {
+            setError((e as Error).message);
+        } finally {
+            setStopping(false);
+        }
+    };
     useEffect(() => {
         if (!rendering) return;
         const timer = setInterval(load, 15000);
@@ -164,6 +178,11 @@ export function BuildPackage({ episodeId, enabled, upToDate, report, revision }:
                                 : starting === "export" ? "Starting…"
                                     : ready ? "Export again" : build?.edited ? "Export the edit" : "Build and export"}
                         </button>
+                        {rendering && (
+                            <button onClick={() => void stop()} disabled={stopping} className={secondary} title="Cancel the render on GitHub and free the episode to render again">
+                                {stopping ? "Stopping…" : "Stop"}
+                            </button>
+                        )}
                         {render?.voice?.next === "auphonic" && render.auphonic.needSeconds !== null && (
                             <span className={hint}>Auphonic cleans the voice: {Math.ceil(render.auphonic.needSeconds / 60)} of this month&apos;s free minutes.</span>
                         )}
