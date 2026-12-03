@@ -123,11 +123,11 @@ export function ClipThumb({ episodeId, item, view, finalAt, brand, working, play
         <div className="flex flex-col gap-2">
             <span className="text-xs text-gray-400">Thumbnail: Soul Wisdom Clips</span>
             {!item.thumbText.trim() ? (
-                <p className="text-xs text-gray-400">Give the clip a thumbnail title (or have Claude write one), then Find thumbnail moments.</p>
+                <p className="text-xs text-gray-400">Give the clip a thumbnail title, or leave it to Claude: the button below the clips writes it and finds the moments.</p>
             ) : !moments ? (
-                <p className="text-xs text-gray-400">No moments yet: Find thumbnail moments looks for {item.thumbSpeaker ?? "the main speaker"}&apos;s most expressive faces that fit the title.</p>
+                <p className="text-xs text-gray-400">No moments yet: the button below the clips looks for {item.thumbSpeaker ?? "the main speaker"}&apos;s most expressive faces that fit the title.</p>
             ) : !current ? (
-                <p className="text-xs text-amber-300">The title, feeling, speaker or ends changed since these moments were found; find them again to match.</p>
+                <p className="text-xs text-amber-300">The title, feeling, speaker or ends changed since these moments were found; the button below the clips finds them again.</p>
             ) : !found.length ? (
                 <p className="text-xs text-amber-300">No one could be cut out for this clip, so the thumbnail shows the title alone. Try Use this moment on a clear frame.</p>
             ) : null}

@@ -195,10 +195,10 @@ export function showsBroll(broll: { startMs: number; durationSeconds: number }[]
 
 // ─── Finding shorts by themselves (Tom, 3 December 2026) ─────────────────────────
 
-// Why Claude's picks are not found by themselves now that a final cut is ready, or null when they should be: the
-// notes are approved and the final cut is ready and current, nothing is running, they were not already found on this
-// final cut, and no short is chosen yet (a producer's choices are never replaced; once they have chosen, Find shorts
-// to make on the page finds again). Run after each job that makes a final cut (agent/src/podcast/autoShorts.ts).
+// Why Claude's picks (for the Shorts, or the Clips) are not found by themselves now that a final cut is ready, or null
+// when they should be: the notes are approved and the final cut is ready and current, nothing is running, they were
+// not already found on this final cut, and none is chosen yet (a producer's choices are never replaced; once they have
+// chosen, Find on the page finds again). Run after each job that makes a final cut (agent/src/podcast/autoPicks.ts).
 export function autoPickProblem(e: {
     notesApproved: boolean; finalReady: boolean; finalCurrent: boolean; finalAt: number;
     busy: boolean; suggestedFor: number | null; chosen: number;
@@ -206,8 +206,8 @@ export function autoPickProblem(e: {
     if (!e.notesApproved) return 'the show notes are not approved';
     if (!e.finalReady || !e.finalAt) return 'there is no final cut';
     if (!e.finalCurrent) return 'the final cut is out of date';
-    if (e.busy) return 'a shorts job is already running';
-    if (e.suggestedFor === e.finalAt) return 'shorts were already found on this final cut';
-    if (e.chosen > 0) return 'shorts are already chosen; Find shorts to make finds them again';
+    if (e.busy) return 'a job is already running';
+    if (e.suggestedFor === e.finalAt) return 'they were already found on this final cut';
+    if (e.chosen > 0) return 'some are already chosen; Find on the page finds them again';
     return null;
 }

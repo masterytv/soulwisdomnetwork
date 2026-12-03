@@ -380,7 +380,7 @@ export type ClipItem = Omit<ClipEdit, 'thumbFeeling' | 'thumbSpeaker' | 'thumbMo
 
 export interface EpisodeClips {
     status: 'queued' | 'working' | 'ready' | 'failed';
-    job: 'pick' | 'titles' | 'render' | 'moments' | 'upload' | null;   // what was asked for last (podcast_clips.yml)
+    job: 'pick' | 'titles' | 'render' | 'moments' | 'make' | 'upload' | null;   // what was asked for last (podcast_clips.yml)
     timeZone?: string;                    // the producer's, for the times in emails
     requestedAt?: unknown;
     startedAt?: unknown;
@@ -391,6 +391,8 @@ export interface EpisodeClips {
     suggestions?: ClipSuggestion[];       // Claude's suggested topics, best first (lib/clipPicks.ts)
     unverified?: number;                  // suggestions dropped: their opening words were not where Claude said
     direction?: string | null;            // the producer's direction for the last suggestions
+    suggestedFor?: number;                // the final cut (its finishedAt, ms) the suggestions were found on: found
+                                          // again by themselves only for a new final cut (agent/src/podcast/autoPicks.ts)
     warnings?: string[];
 }
 
