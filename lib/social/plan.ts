@@ -15,8 +15,14 @@ export type Platform = (typeof PLATFORMS)[number];
 export const PLATFORM_NAMES: Record<Platform, string> = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', x: 'X' };
 // Where the Reel goes: Instagram and Facebook, and TikTok and X since Tom's D-2026-12-07-tiktok-x.
 export const REEL_PLATFORMS: readonly Platform[] = ['instagram', 'facebook', 'tiktok', 'x'];
-// Where the image posts and carousels go: Instagram and Facebook only.
-export const FEED_PLATFORMS: readonly Platform[] = ['instagram', 'facebook'];
+// Where the feed posts go: Instagram and Facebook, the carousel to TikTok too (its photo mode, swiped with music) and
+// the image post (a quote card) to X too; Tom, 2026-12-07, D-2026-12-07-feed-tiktok-x.
+export const FEED_PLATFORMS: Record<'image' | 'carousel', readonly Platform[]> = {
+    image: ['instagram', 'facebook', 'x'],
+    carousel: ['instagram', 'facebook', 'tiktok'],
+};
+// Where a post of this kind goes.
+export const platformsFor = (kind: PostKind): readonly Platform[] => (kind === 'reel' ? REEL_PLATFORMS : FEED_PLATFORMS[kind]);
 
 export const POST_KINDS = ['reel', 'image', 'carousel'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
@@ -225,6 +231,7 @@ export interface ImageContent {
     gold: string;                   // the phrase in gold, copied exactly from the quote
     instagramCaption: string;
     facebookCaption: string;
+    xText?: string;                 // no links; an image post made before X was added has none: its title is used
 }
 
 export interface CarouselSlide {
@@ -242,6 +249,8 @@ export interface CarouselContent {
     aiPicture: boolean;             // an AI b-roll image on a slide: the platforms' "made with AI" label
     instagramCaption: string;
     facebookCaption: string;
+    tiktokTitle?: string;           // TikTok's photo title, 90 characters; one made before TikTok was added has none
+    tiktokCaption?: string;         // TikTok's description; falls back on the Instagram caption
     // For posting on the YouTube channel by hand ("YouTube post" on the Social page) until the posts API opens.
     youtube: { text: string };
 }
@@ -284,6 +293,8 @@ export function editableFields(kind: PostKind): { key: EditableField; label: str
     return [
         { key: 'instagramCaption', label: 'Instagram caption' },
         { key: 'facebookCaption', label: 'Facebook text' },
+        ...(platformsFor(kind).includes('tiktok') ? [{ key: 'tiktokCaption' as const, label: 'TikTok description' }] : []),
+        ...(platformsFor(kind).includes('x') ? [{ key: 'xText' as const, label: 'X text (no links; a thread when over 280 characters)' }] : []),
     ];
 }
 

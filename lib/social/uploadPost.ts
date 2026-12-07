@@ -11,6 +11,7 @@
 // FACEBOOK_PAGE_ID (repo variables, and plain values in apphosting.yaml).
 
 import { facebookMediaType, type PlatformResult } from './plan';
+import { fit, TIKTOK_PHOTO_TITLE_MAX } from './captions';
 
 const BASE = 'https://api.upload-post.com';
 const TIMEOUT_MS = 120_000;
@@ -141,6 +142,9 @@ export interface PhotoSend {
     title: string;
     instagramCaption: string;
     facebookCaption: string;
+    tiktokTitle?: string;           // a carousel on TikTok: its title (90 characters) and description
+    tiktokCaption?: string;
+    xText?: string;                 // an image post on X: its words without links
     aiPicture?: boolean;            // an AI picture on the card: the platforms' "made with AI" label
     at: number | null;
 }
@@ -156,9 +160,21 @@ export function photoForm(o: PhotoSend & { profile: string; facebookPageId: stri
     f.set('instagram_title', o.instagramCaption);
     f.set('facebook_title', o.facebookCaption);
     f.set('facebook_page_id', o.facebookPageId);
+    const tiktok = o.platforms.includes('tiktok');
+    const x = o.platforms.includes('x');
+    // TikTok's photo mode: a title of 90 characters, the caption as its description, and a track TikTok chooses, since a
+    // photo post without sound plays silent. X: the words without links (Upload-Post strips them).
+    if (tiktok) {
+        f.set('tiktok_title', o.tiktokTitle ?? fit(o.title, TIKTOK_PHOTO_TITLE_MAX));
+        f.set('tiktok_description', o.tiktokCaption ?? o.instagramCaption);
+        f.set('auto_add_music', 'true');
+    }
+    if (x) f.set('x_title', o.xText ?? o.title);
     if (o.aiPicture) {
         f.set('is_ai_generated', 'true');
         f.set('facebook_is_ai_generated', 'true');
+        if (tiktok) f.set('tiktok_is_ai_generated', 'true');
+        if (x) f.set('made_with_ai', 'true');
     }
     timing(f, o.requestId, o.at);
     return f;
@@ -269,3 +285,7 @@ export async function patchScheduled(config: UploadPostConfig, jobId: string, o:
 
 // The upload form's field name for each word a producer can change.
 export const FIELD_NAMES = { instagramCaption: 'instagram_title', facebookTitle: 'facebook_title', facebookDescription: 'facebook_description', facebookCaption: 'facebook_title', tiktokCaption: 'tiktok_title', xText: 'x_title' } as const;
+// Upload-Post's name for a field of a post of this kind: a TikTok video's caption is its title, a TikTok photo post's
+// is its description (its title is 90 characters).
+export const fieldName = (kind: string, key: keyof typeof FIELD_NAMES): string =>
+    key === 'tiktokCaption' && kind !== 'reel' ? 'tiktok_description' : FIELD_NAMES[key];
