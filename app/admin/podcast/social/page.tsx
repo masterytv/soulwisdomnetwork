@@ -1,7 +1,7 @@
 "use client";
 
 // The Social page (docs/specs/026-social-publishing.md): every Short approved at Checkpoint E goes to Soul Wisdom's
-// Instagram and Facebook by itself (D-2026-11-23-swc-autopost). Here the producers see what is coming and what went,
+// Instagram and Facebook by itself (D-2026-11-23-swc-autopost), and its Reel to TikTok and X too (D-2026-12-07-tiktok-x). Here the producers see what is coming and what went,
 // change the words before a post goes, and hold, cancel or post it. The body is components/studio/social.tsx.
 
 import Link from "next/link";
@@ -34,7 +34,7 @@ export default function SocialPage() {
                             <h1 className="text-3xl font-bold text-amber-400">Social</h1>
                             <p className={`${hint} mt-1 max-w-2xl`}>
                                 Every Short approved at Checkpoint E and scheduled on YouTube goes to Instagram and Facebook by itself, through
-                                Upload-Post: its Reel 3 hours after YouTube publishes it. Times are Eastern. Change the words, hold or cancel a post
+                                Upload-Post: its Reel 3 hours after YouTube publishes it, to TikTok and X too. Times are Eastern. Change the words, hold or cancel a post
                                 until a minute before it goes. A Short unscheduled on YouTube has its posts cancelled by the hourly check; Cancel here
                                 acts at once.
                             </p>

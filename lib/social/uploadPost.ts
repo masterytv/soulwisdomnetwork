@@ -1,4 +1,4 @@
-// Upload-Post (upload-post.com), the service that posts to Instagram and Facebook for us (docs/specs/026-social-publishing.md).
+// Upload-Post (upload-post.com), the service that posts to Instagram, Facebook, TikTok and X for us (docs/specs/026-social-publishing.md).
 // The only file that knows its API, so another service would replace this file alone. Copied from Project Profound's
 // Short Maker (masterytv/short-maker, src/lib/social/uploadPost.ts), not imported.
 //
@@ -88,10 +88,12 @@ export interface ReelSend {
     instagramCaption: string;
     facebookTitle: string;
     facebookDescription: string;
+    tiktokCaption?: string;         // falls back on the Instagram caption (a Reel made before TikTok was added)
+    xText?: string;                 // falls back on the title (a Reel made before X was added)
     at: number | null;
 }
 
-// The form for a Reel to Instagram and Facebook. Pure, for the tests.
+// The form for a Reel to Instagram, Facebook, TikTok and X (whichever it names). Pure, for the tests.
 export function reelForm(o: ReelSend & { profile: string; facebookPageId: string; facebookCover?: Blob | null }): FormData {
     const f = new FormData();
     f.set('user', o.profile);
@@ -105,17 +107,28 @@ export function reelForm(o: ReelSend & { profile: string; facebookPageId: string
     f.set('facebook_media_type', facebookMediaType(o.seconds));
     f.set('facebook_title', o.facebookTitle);
     f.set('facebook_description', o.facebookDescription);
+    const tiktok = o.platforms.includes('tiktok');
+    const x = o.platforms.includes('x');
+    // TikTok's caption (2,200 characters); TikTok posts it to the account's own default audience, public for a public
+    // account. X's text has no links (Upload-Post strips them) and goes up as a thread when over 280 characters.
+    if (tiktok) f.set('tiktok_title', o.tiktokCaption ?? o.instagramCaption);
+    if (x) f.set('x_title', o.xText ?? o.title);
     // A cover, or Instagram and Facebook show the first frame (Short Maker's first test, 2026-11-23). Facebook takes a
-    // Reel's cover only as an upload, a Page video's as a link.
+    // Reel's cover only as an upload, a Page video's as a link; thumbnail_url is also X's preview picture, and a
+    // Facebook Reel ignores it.
     if (o.coverUrl) {
         f.set('cover_url', o.coverUrl);
-        if (facebookMediaType(o.seconds) === 'VIDEO') f.set('thumbnail_url', o.coverUrl);
-        else if (o.facebookCover) f.set('facebook_thumbnail', o.facebookCover, 'cover.jpg');
+        if (facebookMediaType(o.seconds) === 'VIDEO' || x) f.set('thumbnail_url', o.coverUrl);
+        if (facebookMediaType(o.seconds) === 'REELS' && o.facebookCover) f.set('facebook_thumbnail', o.facebookCover, 'cover.jpg');
+        if (tiktok) f.set('tiktok_cover_image_url', o.coverUrl);
     }
     // The platforms' own "made with AI" labels, whenever the Short shows AI b-roll (as its YouTube upload says).
+    // is_ai_generated is Instagram's, and also sets TikTok's (is_aigc) and X's (made_with_ai).
     if (o.synthetic) {
         f.set('is_ai_generated', 'true');
         f.set('facebook_is_ai_generated', 'true');
+        if (tiktok) f.set('tiktok_is_ai_generated', 'true');
+        if (x) f.set('made_with_ai', 'true');
     }
     timing(f, o.requestId, o.at);
     return f;
@@ -255,4 +268,4 @@ export async function patchScheduled(config: UploadPostConfig, jobId: string, o:
 }
 
 // The upload form's field name for each word a producer can change.
-export const FIELD_NAMES = { instagramCaption: 'instagram_title', facebookTitle: 'facebook_title', facebookDescription: 'facebook_description', facebookCaption: 'facebook_title' } as const;
+export const FIELD_NAMES = { instagramCaption: 'instagram_title', facebookTitle: 'facebook_title', facebookDescription: 'facebook_description', facebookCaption: 'facebook_title', tiktokCaption: 'tiktok_title', xText: 'x_title' } as const;

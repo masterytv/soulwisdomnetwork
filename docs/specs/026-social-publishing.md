@@ -33,6 +33,7 @@ the post (`content.youtube`), so automatic posting can be added once the API ope
 | Spacing | Reels follow YouTube, 2 a day. Carousels and image posts are queued at 1 a day each, in the Shorts' order |
 | Times | Each Reel 3 hours after its Short's YouTube `publishAt`. Feed posts at 7 pm ET; when a carousel and an image post fall on the same day, the image post goes at 7:30 pm |
 | Which Shorts | Every Short approved at Checkpoint E and scheduled on YouTube |
+| TikTok and X (7 December 2026) | Each Reel goes to TikTok and X too, by itself (D-2026-12-07-tiktok-x): `REEL_PLATFORMS` in `lib/social/plan.ts`. TikTok gets its own caption, its link tagged `utm_source=tiktok`; X the same words without links (Upload-Post strips them; `withoutLinks`), a thread when over 280 characters. Image posts and carousels stay on Instagram and Facebook (`FEED_PLATFORMS`) |
 
 Settled in the plan, kept here:
 

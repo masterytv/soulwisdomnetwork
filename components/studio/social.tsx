@@ -109,9 +109,9 @@ function Post({ post, onChange }: { post: PostView; onChange: () => Promise<void
                     <details>
                         <summary className="text-xs text-gray-400 cursor-pointer hover:text-gray-200">The words</summary>
                         <div className="mt-2 flex flex-col gap-2">
-                            {["quote", "instagramCaption", "facebookTitle", "facebookDescription", "facebookCaption"].filter(k => content[k]).map(k => (
+                            {["quote", "instagramCaption", "facebookTitle", "facebookDescription", "facebookCaption", "tiktokCaption", "xText"].filter(k => content[k]).map(k => (
                                 <div key={k}>
-                                    <p className="text-2xs text-gray-400">{({ quote: "The quote on the card", instagramCaption: "Instagram", facebookTitle: "Facebook title", facebookDescription: "Facebook description", facebookCaption: "Facebook" } as Record<string, string>)[k]}</p>
+                                    <p className="text-2xs text-gray-400">{({ quote: "The quote on the card", instagramCaption: "Instagram", facebookTitle: "Facebook title", facebookDescription: "Facebook description", facebookCaption: "Facebook", tiktokCaption: "TikTok", xText: "X (no links)" } as Record<string, string>)[k]}</p>
                                     <p className="text-sm text-gray-200 whitespace-pre-wrap break-words">{content[k]}</p>
                                 </div>
                             ))}

@@ -7,7 +7,7 @@ import {
     actionsFor, canEdit, editableFields, KIND_LABELS, type CarouselContent, type EditableField, type ImageContent, type ReelContent, type SocialAction,
     type SocialPost,
 } from '@/lib/social/plan';
-import { INSTAGRAM_CAPTION_MAX, FACEBOOK_TITLE_MAX } from '@/lib/social/captions';
+import { INSTAGRAM_CAPTION_MAX, FACEBOOK_TITLE_MAX, TIKTOK_CAPTION_MAX } from '@/lib/social/captions';
 import type { CalendarPost } from '@/lib/social/calendar';
 import { cancelScheduled, CHANGING_SETTINGS, configFrom, FIELD_NAMES, missingSettings, patchScheduled, UploadPostError } from '@/lib/social/uploadPost';
 import { hasLimitedWords } from '@/lib/social/limitedWords';
@@ -121,6 +121,7 @@ export async function editPost(id: string, words: Record<string, unknown>): Prom
         const text = v.trim();
         if (!text) throw new HttpError(400, `${label} can't be empty`);
         if (key === 'instagramCaption' && text.length > INSTAGRAM_CAPTION_MAX) throw new HttpError(400, `Instagram allows ${INSTAGRAM_CAPTION_MAX} characters; this has ${text.length}`);
+        if (key === 'tiktokCaption' && text.length > TIKTOK_CAPTION_MAX) throw new HttpError(400, `TikTok allows ${TIKTOK_CAPTION_MAX} characters; this has ${text.length}`);
         if (key === 'facebookTitle' && text.length > FACEBOOK_TITLE_MAX) throw new HttpError(400, `Facebook allows ${FACEBOOK_TITLE_MAX} characters in a title`);
         if (hasLimitedWords(text)) throw new HttpError(400, `${label} has a word the platforms limit; say it another way`);
         changes[key] = text;
