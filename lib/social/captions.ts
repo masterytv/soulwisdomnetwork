@@ -5,6 +5,12 @@ import { scrubDescription } from './limitedWords';
 
 // Instagram's caption limit.
 export const INSTAGRAM_CAPTION_MAX = 2200;
+// TikTok's caption limit for a video.
+export const TIKTOK_CAPTION_MAX = 2200;
+// One post on X (a free account); longer text goes up as a thread of posts.
+export const X_POST_MAX = 280;
+// X's whole text at most, a thread of a few posts.
+export const X_TEXT_MAX = 1400;
 // A Facebook video title's limit.
 export const FACEBOOK_TITLE_MAX = 255;
 // A quote in a caption: long enough to carry the moment, short enough to read.
@@ -46,6 +52,28 @@ export function hashtags(fromNotes: string[]): string {
     return [...new Set([...tags, SHOW_HASHTAG])].join(' ');
 }
 
+// Text with its web addresses taken out: Upload-Post strips every link from a post on X (X charges 13 times as much for
+// one), so the words are written without them rather than left with gaps. A line that was only a label for a link
+// ("Full episodes: https://…") goes with it.
+export function withoutLinks(text: string): string {
+    return text
+        .split('\n')
+        .map(line => {
+            const had = /(?:https?|ftp):\/\/|\bwww\./i.test(line);
+            const out = line
+                .replace(/\(?\s*(?:(?:https?|ftp):\/\/|www\.)\S+?\s*\)?(?=\s|$)/gi, '')
+                .replace(/\(\s*\)/g, '')
+                .replace(/[ \t]+/g, ' ')
+                .trim();
+            if (had && (/[:\-–—]$/.test(out) || !out)) return null;
+            return out;
+        })
+        .filter((l): l is string => l !== null)
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
 // The speaker's credit: who said it, and where.
 export const creditLine = (speaker: string, show: string) => `${clean(speaker) || 'Our guest'}, on ${clean(show) || 'Soul Wisdom'}`;
 
@@ -66,8 +94,10 @@ export interface ReelWords {
 }
 
 // The Reel's words: the title, the speaker's credit, the episode's link (first, so it shows without "more"), the quote,
-// the music credits, hashtags. Every sentence with a limited word is dropped.
-export function reelCaptions(o: ReelWords): { instagramCaption: string; facebookTitle: string; facebookDescription: string } {
+// the music credits, hashtags. Every sentence with a limited word is dropped. TikTok gets Instagram's words with its own
+// link (D-2026-12-07-tiktok-x); X gets them without links (Upload-Post strips them), within 280 characters when they
+// fit and otherwise as a thread, so the credits go up with the video as everywhere else.
+export function reelCaptions(o: ReelWords): { instagramCaption: string; facebookTitle: string; facebookDescription: string; tiktokCaption: string; xText: string } {
     const title = clean(o.title);
     const credit = creditLine(o.speaker, o.show);
     const link = (source: string) => (o.episode.url ? `${o.episode.linkText}: ${tagged(o.episode.url, source, 'reels', o.shortId)}` : '');
@@ -77,10 +107,13 @@ export function reelCaptions(o: ReelWords): { instagramCaption: string; facebook
     const body = (source: string) => scrubDescription([`— ${credit}`, link(source), quote ? `“${quote}”` : '', music].filter(Boolean).join('\n\n'));
     // Instagram: the hashtags always kept, the rest fitted around them.
     const head = scrubDescription(title);
-    const room = INSTAGRAM_CAPTION_MAX - head.length - tags.length - 4;
-    const instagramCaption = [head, fit(body('instagram'), Math.max(0, room)), tags].filter(Boolean).join('\n\n');
+    const within = (source: string, max: number) => [head, fit(body(source), Math.max(0, max - head.length - tags.length - 4)), tags].filter(Boolean).join('\n\n');
+    const xHead = head.length + tags.length + 2 > X_POST_MAX ? fit(head, X_POST_MAX - tags.length - 2) : head;
+    const xText = [xHead, fit(withoutLinks(body('x')), Math.max(0, X_TEXT_MAX - xHead.length - tags.length - 4)), tags].filter(Boolean).join('\n\n');
     return {
-        instagramCaption,
+        instagramCaption: within('instagram', INSTAGRAM_CAPTION_MAX),
+        tiktokCaption: within('tiktok', TIKTOK_CAPTION_MAX),
+        xText,
         facebookTitle: fit(scrubDescription(title) || credit, FACEBOOK_TITLE_MAX),
         facebookDescription: [body('facebook'), tags].filter(Boolean).join('\n\n'),
     };

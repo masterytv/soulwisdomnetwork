@@ -10,7 +10,7 @@ export const DAY_ROWS = 4;
 export const PAGE_PAST_DAYS = 14;
 
 export const KIND_SHORT: Record<PostKind, string> = { reel: 'Reel', carousel: 'Carousel', image: 'Quote' };
-const PLATFORM_SHORT: Record<string, string> = { instagram: 'IG', facebook: 'FB' };
+const PLATFORM_SHORT: Record<string, string> = { instagram: 'IG', facebook: 'FB', tiktok: 'TT', x: 'X' };
 const DAY_MS = 24 * 60 * 60_000;
 
 // A month as YYYY-MM: the one asked for when valid, else this Eastern month.

@@ -22,7 +22,7 @@ import { wordsBetween } from '../../../lib/shorts';
 import { episodeLink } from '../../../lib/publishing';
 import { reelCaptions } from '../../../lib/social/captions';
 import {
-    autopostOn, etLabel, FEED_KINDS, feedPostAt, REQUEUE_FREEZE_MS, requeueFeed, KIND_LABELS, LIVE_STATUSES, PLANNED_KINDS, PLATFORMS, postId, reelPostAt, scheduleFor,
+    autopostOn, etLabel, FEED_KINDS, feedPostAt, REQUEUE_FREEZE_MS, requeueFeed, KIND_LABELS, LIVE_STATUSES, PLANNED_KINDS, FEED_PLATFORMS, REEL_PLATFORMS, postId, reelPostAt, scheduleFor,
     socialStart, statusFromResults, tooLate, whyNot, youtubeVerdict, type CarouselContent, type ImageContent, type PostContent, type PlatformResult, type PostKind,
     type ReelContent, type SocialPost, type YoutubeState,
 } from '../../../lib/social/plan';
@@ -222,7 +222,7 @@ async function planShort(episodeId: string, episode: Episode, item: ShortItem, k
     const spoken = wordsBetween(words, item.startMs, item.endMs).map(w => w.text).join(' ');
     const base = {
         episodeId, shortId: item.id, shortTitle: item.title, speaker: item.speaker,
-        youtube: { videoId: yt.videoId, url: yt.url, publishAt }, platforms: [...PLATFORMS],
+        youtube: { videoId: yt.videoId, url: yt.url, publishAt }, platforms: [...FEED_PLATFORMS],
         uploadPost: null, results: {},
     };
     let made = 0;
@@ -240,7 +240,7 @@ async function planShort(episodeId: string, episode: Episode, item: ShortItem, k
             });
             const coverPath = await makeCover(episodeId, item);
             post = {
-                ...base, kind, postAt: reelAt, status: 'waiting', reason: autopost ? null : AUTOPOST_OFF,
+                ...base, platforms: [...REEL_PLATFORMS], kind, postAt: reelAt, status: 'waiting', reason: autopost ? null : AUTOPOST_OFF,
                 content: {
                     title: item.title, videoPath: item.render!.path, coverPath, seconds: Math.round(item.render!.durationMs / 1000),
                     synthetic: item.synthetic, ...captions,
@@ -349,7 +349,7 @@ async function send(ref: DocumentReference, config: UploadPostConfig): Promise<v
             out = await sendReel(config, {
                 requestId, platforms, videoUrl: await signed(c.videoPath), coverUrl: c.coverPath ? await signed(c.coverPath) : null,
                 seconds: c.seconds, synthetic: c.synthetic, title: c.title, instagramCaption: c.instagramCaption,
-                facebookTitle: c.facebookTitle, facebookDescription: c.facebookDescription, at,
+                facebookTitle: c.facebookTitle, facebookDescription: c.facebookDescription, tiktokCaption: c.tiktokCaption, xText: c.xText, at,
             });
         } else if (post.kind === 'image') {
             const c = post.content as ImageContent;

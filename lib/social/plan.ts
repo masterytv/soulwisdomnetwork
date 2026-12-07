@@ -9,9 +9,14 @@
 import { renderInputs, sameRender, DEFAULT_ASPECT, type ShortAspect } from '../shorts';
 import type { ShortItem } from '../../types/episode';
 
-export const PLATFORMS = ['instagram', 'facebook'] as const;
+// Every platform a post can go to, in the order the Studio lists them.
+export const PLATFORMS = ['instagram', 'facebook', 'tiktok', 'x'] as const;
 export type Platform = (typeof PLATFORMS)[number];
-export const PLATFORM_NAMES: Record<Platform, string> = { instagram: 'Instagram', facebook: 'Facebook' };
+export const PLATFORM_NAMES: Record<Platform, string> = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', x: 'X' };
+// Where the Reel goes: Instagram and Facebook, and TikTok and X since Tom's D-2026-12-07-tiktok-x.
+export const REEL_PLATFORMS: readonly Platform[] = ['instagram', 'facebook', 'tiktok', 'x'];
+// Where the image posts and carousels go: Instagram and Facebook only.
+export const FEED_PLATFORMS: readonly Platform[] = ['instagram', 'facebook'];
 
 export const POST_KINDS = ['reel', 'image', 'carousel'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
@@ -206,6 +211,8 @@ export interface ReelContent {
     instagramCaption: string;
     facebookTitle: string;
     facebookDescription: string;
+    tiktokCaption?: string;         // a Reel made before TikTok was added has none: its Instagram caption is used
+    xText?: string;                 // no links; a Reel made before X was added has none: its title is used
 }
 
 export interface ImageContent {
@@ -263,13 +270,15 @@ export interface SocialPost {
 }
 
 // The words a producer can change on a post: what each platform shows.
-export type EditableField = 'instagramCaption' | 'facebookTitle' | 'facebookDescription' | 'facebookCaption';
+export type EditableField = 'instagramCaption' | 'facebookTitle' | 'facebookDescription' | 'facebookCaption' | 'tiktokCaption' | 'xText';
 export function editableFields(kind: PostKind): { key: EditableField; label: string }[] {
     if (kind === 'reel') {
         return [
             { key: 'instagramCaption', label: 'Instagram caption' },
             { key: 'facebookTitle', label: 'Facebook title' },
             { key: 'facebookDescription', label: 'Facebook description' },
+            { key: 'tiktokCaption', label: 'TikTok caption' },
+            { key: 'xText', label: 'X text (no links; a thread when over 280 characters)' },
         ];
     }
     return [
