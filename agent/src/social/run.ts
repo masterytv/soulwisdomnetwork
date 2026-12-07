@@ -22,7 +22,7 @@ import { wordsBetween } from '../../../lib/shorts';
 import { episodeLink } from '../../../lib/publishing';
 import { reelCaptions } from '../../../lib/social/captions';
 import {
-    autopostOn, etLabel, FEED_KINDS, feedPostAt, REQUEUE_FREEZE_MS, requeueFeed, KIND_LABELS, LIVE_STATUSES, PLANNED_KINDS, FEED_PLATFORMS, REEL_PLATFORMS, postId, reelPostAt, scheduleFor,
+    autopostOn, etLabel, FEED_KINDS, feedPostAt, REQUEUE_FREEZE_MS, requeueFeed, KIND_LABELS, LIVE_STATUSES, PLANNED_KINDS, platformsFor, postId, reelPostAt, scheduleFor,
     socialStart, statusFromResults, tooLate, whyNot, youtubeVerdict, type CarouselContent, type ImageContent, type PostContent, type PlatformResult, type PostKind,
     type ReelContent, type SocialPost, type YoutubeState,
 } from '../../../lib/social/plan';
@@ -220,9 +220,11 @@ async function planShort(episodeId: string, episode: Episode, item: ShortItem, k
     const publishAt = verdict.verdict === 'move' ? verdict.publishAt : yt.publishAt;
     const reelAt = reelPostAt(publishAt);
     const spoken = wordsBetween(words, item.startMs, item.endMs).map(w => w.text).join(' ');
+    // Where each kind goes is platformsFor (lib/social/plan.ts): the Reel everywhere, the carousel to TikTok too, the
+    // image post to X too.
     const base = {
         episodeId, shortId: item.id, shortTitle: item.title, speaker: item.speaker,
-        youtube: { videoId: yt.videoId, url: yt.url, publishAt }, platforms: [...FEED_PLATFORMS],
+        youtube: { videoId: yt.videoId, url: yt.url, publishAt },
         uploadPost: null, results: {},
     };
     let made = 0;
@@ -240,7 +242,7 @@ async function planShort(episodeId: string, episode: Episode, item: ShortItem, k
             });
             const coverPath = await makeCover(episodeId, item);
             post = {
-                ...base, platforms: [...REEL_PLATFORMS], kind, postAt: reelAt, status: 'waiting', reason: autopost ? null : AUTOPOST_OFF,
+                ...base, platforms: [...platformsFor(kind)], kind, postAt: reelAt, status: 'waiting', reason: autopost ? null : AUTOPOST_OFF,
                 content: {
                     title: item.title, videoPath: item.render!.path, coverPath, seconds: Math.round(item.render!.durationMs / 1000),
                     synthetic: item.synthetic, ...captions,
@@ -280,8 +282,8 @@ async function planShort(episodeId: string, episode: Episode, item: ShortItem, k
                 continue;
             }
             post = 'notMade' in result
-                ? { ...base, kind, postAt: now, status: 'cancelled', reason: `Not made: ${result.notMade}`, notMade: true, content: null, createdAt: now, updatedAt: now }
-                : { ...base, kind, postAt, status: 'waiting', reason: autopost ? null : AUTOPOST_OFF, content: result.content, createdAt: now, updatedAt: now };
+                ? { ...base, platforms: [...platformsFor(kind)], kind, postAt: now, status: 'cancelled', reason: `Not made: ${result.notMade}`, notMade: true, content: null, createdAt: now, updatedAt: now }
+                : { ...base, platforms: [...platformsFor(kind)], kind, postAt, status: 'waiting', reason: autopost ? null : AUTOPOST_OFF, content: result.content, createdAt: now, updatedAt: now };
         }
         const ref = posts.doc(postId(episodeId, item.id, kind));
         try {
@@ -355,13 +357,14 @@ async function send(ref: DocumentReference, config: UploadPostConfig): Promise<v
             const c = post.content as ImageContent;
             out = await sendPhotos(config, {
                 requestId, platforms, imageUrls: [await signed(c.cardPath)], title: c.title,
-                instagramCaption: c.instagramCaption, facebookCaption: c.facebookCaption, aiPicture: c.aiPicture, at,
+                instagramCaption: c.instagramCaption, facebookCaption: c.facebookCaption, xText: c.xText, aiPicture: c.aiPicture, at,
             });
         } else {
             const c = post.content as CarouselContent;
             out = await sendPhotos(config, {
                 requestId, platforms, imageUrls: await Promise.all(c.slides.map(sl => signed(sl.path))), title: c.title,
-                instagramCaption: c.instagramCaption, facebookCaption: c.facebookCaption, aiPicture: c.aiPicture, at,
+                instagramCaption: c.instagramCaption, facebookCaption: c.facebookCaption, tiktokTitle: c.tiktokTitle,
+                tiktokCaption: c.tiktokCaption, aiPicture: c.aiPicture, at,
             });
         }
         await update(ref, {

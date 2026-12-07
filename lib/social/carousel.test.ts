@@ -135,6 +135,9 @@ test('carouselCaptions and the YouTube post text: credit, link, picture credits 
     assert.equal(c.instagramCaption, 'Coming home\n\nA moment with Jo Ann H, on Soul Wisdom Collective. Swipe through, then hear the whole conversation.\n\n'
         + 'Full episodes: https://soulwisdomcollective.com/videos?utm_source=instagram&utm_medium=carousel&utm_campaign=s1\n\nBackground image created with AI.\n\n#nde #soulwisdom');
     assert.match(c.facebookCaption, /utm_source=facebook&utm_medium=carousel/);
+    // TikTok's photo mode (D-2026-12-07-feed-tiktok-x): its title, and the description with its own link.
+    assert.equal(c.tiktokTitle, 'Coming home');
+    assert.match(c.tiktokCaption, /utm_source=tiktok&utm_medium=carousel/);
     assert.equal(youtubePostText({ title: 'Coming home', speaker: 'Jo Ann H', show: 'Soul Wisdom Collective', episode }),
         'Coming home\n\n— Jo Ann H, on Soul Wisdom Collective\n\nFull episodes: https://soulwisdomcollective.com/videos');
 });

@@ -126,8 +126,8 @@ scripts/      make_admin.ts
 docs/specs/   numbered specs, 001-026 (026, social publishing: every Short approved at Checkpoint E also goes to Soul Wisdom's
               Instagram and Facebook through Upload-Post as a Reel, an image post and a story carousel, by itself under
               D-2026-11-23-swc-autopost in DECISIONS.md, and its Reel to TikTok and X too (D-2026-12-07-tiktok-x: `REEL_PLATFORMS`,
-              TikTok its own caption, X its words without links, a thread over 280 characters; the feed posts stay on
-              Instagram and Facebook, `FEED_PLATFORMS`) (Tom's yes, and the log of any other rule he changes); stages 2 to 4: Reels, story
+              TikTok its own caption, X its words without links, a thread over 280 characters), its carousel to TikTok as a
+              photo post and its image post to X too (D-2026-12-07-feed-tiktok-x, `FEED_PLATFORMS`, `platformsFor`) (Tom's yes, and the log of any other rule he changes); stages 2 to 4: Reels, story
               carousels (agent/src/social/carousel.ts, lib/social/carousel.ts with the checks on Claude's slides, and the "YouTube post"
               download, /api/studio/social/[id]/youtube) and image posts (a quote card: agent/src/social/image.ts, lib/social/quote.ts with the checks on Claude's words, lib/social/cards.ts
               the layout drawn in headless Chromium by agent/src/social/cards.ts, agent/src/social/spending.ts the daily limit), built:

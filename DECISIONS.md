@@ -43,3 +43,21 @@ entry here (as in `masterytv/short-maker`'s DECISIONS.md, whose entries cover Pr
   (`FEED_PLATFORMS`) until Tom says otherwise; any other account; an AI agent posting during a working session.
 - **Off switch:** repo variable `SOCIAL_AUTOPOST=off`, the same switch as the other posts; or take `tiktok` or `x` out of
   `REEL_PLATFORMS`.
+
+## D-2026-12-07-feed-tiktok-x: Soul Wisdom's carousels go to TikTok, its image posts to X
+
+- **When:** 2026-12-07 (Monday), about 5 pm ET, in the same Claude Code session as D-2026-12-07-tiktok-x.
+- **Who:** Tom.
+- **His words:** asked which feed posts would work on X, and offered quote and data cards on X and carousels on TikTok:
+  "Yes, do both: quote and data cards to X, carousels to TikTok". (Soul Wisdom's image post is its quote card; it has no
+  data card.)
+- **The rule it changes:** D-2026-12-07-tiktok-x kept the image posts and carousels on Instagram and Facebook.
+- **What it allows:** each story carousel also goes to Soul Wisdom's own TikTok as a photo post (its title within 90
+  characters, the caption as its description with the link tagged `utm_source=tiktok`, a track TikTok adds,
+  `auto_add_music`), and each image post (the quote card) also goes to its own X (the words without links), by
+  themselves, at the same times and on the same rules as the Instagram and Facebook posts: `FEED_PLATFORMS` in
+  `lib/social/plan.ts`.
+- **What it doesn't allow:** the carousel on X (four pictures a post, cut off in X's grid), the image post on TikTok; any
+  other account; an AI agent posting during a working session.
+- **Off switch:** repo variable `SOCIAL_AUTOPOST=off`, the same switch as the other posts; or take the platform out of
+  `FEED_PLATFORMS`.

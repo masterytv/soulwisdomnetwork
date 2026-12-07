@@ -7,6 +7,9 @@ import { scrubDescription } from './limitedWords';
 export const INSTAGRAM_CAPTION_MAX = 2200;
 // TikTok's caption limit for a video.
 export const TIKTOK_CAPTION_MAX = 2200;
+// A TikTok photo post's title, and its description.
+export const TIKTOK_PHOTO_TITLE_MAX = 90;
+export const TIKTOK_DESCRIPTION_MAX = 4000;
 // One post on X (a free account); longer text goes up as a thread of posts.
 export const X_POST_MAX = 280;
 // X's whole text at most, a thread of a few posts.
@@ -127,6 +130,7 @@ export function imageCaptions(o: {
 }): {
     instagramCaption: string;
     facebookCaption: string;
+    xText: string;
 } {
     const words = (source: string) => [
         `“${clean(o.quote)}”`,
@@ -138,6 +142,9 @@ export function imageCaptions(o: {
     return {
         instagramCaption: fit([scrubDescription(words('instagram')), tags].join('\n\n'), INSTAGRAM_CAPTION_MAX),
         facebookCaption: [scrubDescription(words('facebook')), tags].join('\n\n'),
+        // X (D-2026-12-07-feed-tiktok-x): the same words without the link (Upload-Post strips links), one post when
+        // they fit in 280 characters, else a short thread.
+        xText: fit(withoutLinks([scrubDescription(words('x')), tags].join('\n\n')), X_TEXT_MAX),
     };
 }
 
@@ -146,7 +153,7 @@ export function carouselCaptions(o: {
     title: string; speaker: string; show: string; episode: { url: string; linkText: string }; shortId: string; hashtags: string[];
     pictureCredits: string[];       // lib/social/picture.ts pictureCredit, once each
     mode?: 'idea' | 'story';        // an idea unpacked (the usual), or a guest's story
-}): { instagramCaption: string; facebookCaption: string } {
+}): { instagramCaption: string; facebookCaption: string; tiktokTitle: string; tiktokCaption: string } {
     const words = (source: string) => [
         clean(o.title),
         o.mode === 'story'
@@ -159,6 +166,9 @@ export function carouselCaptions(o: {
     return {
         instagramCaption: fit([scrubDescription(words('instagram')), tags].join('\n\n'), INSTAGRAM_CAPTION_MAX),
         facebookCaption: [scrubDescription(words('facebook')), tags].join('\n\n'),
+        // TikTok's photo mode (D-2026-12-07-feed-tiktok-x): the title shown on the post, and the description below it.
+        tiktokTitle: fit(scrubDescription(clean(o.title)), TIKTOK_PHOTO_TITLE_MAX),
+        tiktokCaption: fit([scrubDescription(words('tiktok')), tags].join('\n\n'), TIKTOK_DESCRIPTION_MAX),
     };
 }
 
