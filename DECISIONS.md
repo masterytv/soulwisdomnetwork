@@ -24,3 +24,22 @@ entry here (as in `masterytv/short-maker`'s DECISIONS.md, whose entries cover Pr
   other account; posting to YouTube's community tab (the API isn't open; that stays a download for Tom to post by
   hand); an AI agent posting during a working session. Nothing posts until the code is built and merged to `main` by Tom.
 - **Off switch:** repo variable `SOCIAL_AUTOPOST=off`: every post then waits for the Post button on the Social page.
+
+## D-2026-12-07-tiktok-x: Soul Wisdom's Reels go to TikTok and X too, by themselves
+
+- **When:** 2026-12-07 (Monday), about 4:30 pm ET, in a Claude Code session on soulwisdomnetwork and short-maker, after
+  TikTok and X were connected in Upload-Post.
+- **Who:** Tom.
+- **His words:** "we want to add The Soul Wisdom and Project Profound shorts to tiktok. We've updated Upload-Post.com
+  app." Then, asked whether TikTok posts should go out by themselves or wait for the Post button: "Go ahead, post
+  automatically like Instagram and Facebook. I've also added X to Upload post so add that too".
+- **The rule it changes:** D-2026-11-23-swc-autopost covers Soul Wisdom's own Instagram and Facebook only.
+- **What it allows:** each Reel the social job plans (`REEL_PLATFORMS` in `lib/social/plan.ts`) also goes to Soul Wisdom's
+  own TikTok and X through Upload-Post (the same profile), at the same time and on the same rules as the Instagram and
+  Facebook Reel, with the speaker's credit, the music credits and the "made with AI" label. TikTok gets its own caption
+  (the episode's link tagged `utm_source=tiktok`); X gets the words without links (Upload-Post strips them), as a thread
+  when they run over 280 characters.
+- **What it doesn't allow:** image posts and carousels on TikTok or X: they stay on Instagram and Facebook
+  (`FEED_PLATFORMS`) until Tom says otherwise; any other account; an AI agent posting during a working session.
+- **Off switch:** repo variable `SOCIAL_AUTOPOST=off`, the same switch as the other posts; or take `tiktok` or `x` out of
+  `REEL_PLATFORMS`.

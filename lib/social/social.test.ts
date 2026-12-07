@@ -8,7 +8,7 @@ import {
     actionsFor, autopostOn, canEdit, easternDay, easternToUtc, facebookMediaType, feedPostAt, feedSlot, nextDay, postId,
     reelPostAt, REQUEUE_FREEZE_MS, requeueFeed, scheduleFor, socialStart, statusFromResults, tooLate, whyNot, youtubeVerdict,
 } from './plan';
-import { creditLine, fit, hashtags, INSTAGRAM_CAPTION_MAX, reelCaptions, tagged } from './captions';
+import { creditLine, fit, hashtags, INSTAGRAM_CAPTION_MAX, reelCaptions, tagged, TIKTOK_CAPTION_MAX, withoutLinks, X_POST_MAX, X_TEXT_MAX } from './captions';
 import { missingSettings, parseResults, patchBody, photoForm, reason, reelForm } from './uploadPost';
 import { findLimitedWords, scrubDescription } from './limitedWords';
 import { renderInputs, DEFAULT_ASPECT } from '../shorts';
@@ -156,6 +156,26 @@ test('captions: the title, the speaker credited, the episode linked and tagged, 
     assert.ok(long.instagramCaption.length <= INSTAGRAM_CAPTION_MAX);
     assert.ok(long.instagramCaption.endsWith('#soulwisdom'));
     assert.match(long.instagramCaption, /Watch the full conversation: https:\/\/youtu\.be\/x\n/);
+    assert.ok(long.tiktokCaption.length <= TIKTOK_CAPTION_MAX);
+    assert.ok(long.xText.length <= X_TEXT_MAX);
+});
+
+test('captions for TikTok and X (D-2026-12-07-tiktok-x): TikTok its own link, X no links, the credits kept', () => {
+    const c = reelCaptions({
+        title: 'Heaven felt like home', speaker: 'Jo Ann H', show: 'Soul Wisdom Collective', spoken: 'It felt like home.',
+        episode: { url: 'https://soulwisdomcollective.com/videos', linkText: 'Full episodes' }, shortId: 's1',
+        hashtags: ['nde'], credits: ['Music: "Calm" by A (https://a.example/calm)'],
+    });
+    assert.match(c.tiktokCaption, /Full episodes: https:\/\/soulwisdomcollective\.com\/videos\?utm_source=tiktok&utm_medium=reels/);
+    assert.ok(c.tiktokCaption.endsWith('#nde #soulwisdom'));
+    assert.doesNotMatch(c.xText, /https?:|www\./);
+    assert.doesNotMatch(c.xText, /Full episodes/);
+    assert.ok(c.xText.startsWith('Heaven felt like home\n\n— Jo Ann H, on Soul Wisdom Collective'));
+    assert.match(c.xText, /Music: "Calm" by A\n|Music: "Calm" by A$/m);
+    assert.ok(c.xText.endsWith('#nde #soulwisdom'));
+    const long = reelCaptions({ title: 'T'.repeat(400), speaker: 'S', show: 'Show', spoken: '', episode: { url: '', linkText: '' }, shortId: 's', hashtags: [], credits: [] });
+    assert.ok(long.xText.split('\n\n')[0].length + '#soulwisdom'.length + 2 <= X_POST_MAX);
+    assert.equal(withoutLinks('Photo by Ann (https://p.example/1)\nFull episodes: https://x.example\nEnd'), 'Photo by Ann\nEnd');
 });
 
 test('captions helpers', () => {
@@ -194,6 +214,34 @@ test('reelForm: profile, platforms, captions, cover, AI labels, the time in UTC'
     assert.equal(now.get('facebook_media_type'), 'VIDEO');
     assert.equal(now.get('thumbnail_url'), 'https://c');
     assert.equal(now.get('is_ai_generated'), null);
+});
+
+test('reelForm: TikTok and X each get their words, the cover and the AI label; older Reels fall back', () => {
+    const f = reelForm({
+        ...cfg, requestId: 'r', platforms: ['instagram', 'facebook', 'tiktok', 'x'], videoUrl: 'v', coverUrl: 'https://c', seconds: 45,
+        synthetic: true, title: 'T', instagramCaption: 'IG', facebookTitle: 'FT', facebookDescription: 'FD', tiktokCaption: 'TT', xText: 'XX',
+        at: null, facebookCover: new Blob(['x']),
+    });
+    assert.deepEqual(f.getAll('platform[]'), ['instagram', 'facebook', 'tiktok', 'x']);
+    assert.equal(f.get('tiktok_title'), 'TT');
+    assert.equal(f.get('x_title'), 'XX');
+    assert.equal(f.get('tiktok_cover_image_url'), 'https://c');
+    assert.equal(f.get('thumbnail_url'), 'https://c');   // X's preview picture
+    assert.ok(f.get('facebook_thumbnail'));               // the Facebook Reel's cover, still as a file
+    assert.equal(f.get('tiktok_is_ai_generated'), 'true');
+    assert.equal(f.get('made_with_ai'), 'true');
+
+    const old = reelForm({ ...cfg, requestId: 'r', platforms: ['tiktok', 'x'], videoUrl: 'v', coverUrl: null, seconds: 45, synthetic: false,
+        title: 'T', instagramCaption: 'IG', facebookTitle: 'F', facebookDescription: 'D', at: null });
+    assert.equal(old.get('tiktok_title'), 'IG');
+    assert.equal(old.get('x_title'), 'T');
+    assert.equal(old.get('made_with_ai'), null);
+
+    const two = reelForm({ ...cfg, requestId: 'r', platforms: ['instagram', 'facebook'], videoUrl: 'v', coverUrl: 'https://c', seconds: 45, synthetic: true,
+        title: 'T', instagramCaption: 'I', facebookTitle: 'F', facebookDescription: 'D', at: null });
+    assert.equal(two.get('tiktok_title'), null);
+    assert.equal(two.get('x_title'), null);
+    assert.equal(two.get('thumbnail_url'), null);
 });
 
 test('photoForm: several photos make a carousel', () => {
