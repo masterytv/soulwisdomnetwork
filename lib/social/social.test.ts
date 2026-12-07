@@ -5,11 +5,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    actionsFor, autopostOn, canEdit, easternDay, easternToUtc, facebookMediaType, feedPostAt, feedSlot, nextDay, postId,
+    actionsFor, autopostOn, canEdit, editableFields, platformsFor, easternDay, easternToUtc, facebookMediaType, feedPostAt, feedSlot, nextDay, postId,
     reelPostAt, REQUEUE_FREEZE_MS, requeueFeed, scheduleFor, socialStart, statusFromResults, tooLate, whyNot, youtubeVerdict,
 } from './plan';
 import { creditLine, fit, hashtags, INSTAGRAM_CAPTION_MAX, reelCaptions, tagged, TIKTOK_CAPTION_MAX, withoutLinks, X_POST_MAX, X_TEXT_MAX } from './captions';
-import { missingSettings, parseResults, patchBody, photoForm, reason, reelForm } from './uploadPost';
+import { fieldName, missingSettings, parseResults, patchBody, photoForm, reason, reelForm } from './uploadPost';
 import { findLimitedWords, scrubDescription } from './limitedWords';
 import { renderInputs, DEFAULT_ASPECT } from '../shorts';
 import type { ShortItem } from '../../types/episode';
@@ -291,4 +291,31 @@ test('requeueFeed: the queue in YouTube order, days already out kept, never soon
     const soon = requeueFeed('carousel', [{ id: 'x', postAt: 0, reelAt: reel('2026-11-24'), publishAt: 1, movable: true }], evening);
     assert.ok(soon.get('x')! - evening >= REQUEUE_FREEZE_MS);
     assert.equal(new Date(soon.get('x')!).toISOString(), new Date(feedSlot('carousel', '2026-11-25')).toISOString());
+});
+
+test('photoForm: the carousel to TikTok, the image post to X (D-2026-12-07-feed-tiktok-x)', () => {
+    assert.deepEqual(platformsFor('carousel'), ['instagram', 'facebook', 'tiktok']);
+    assert.deepEqual(platformsFor('image'), ['instagram', 'facebook', 'x']);
+    assert.deepEqual(editableFields('carousel').map(f => f.key), ['instagramCaption', 'facebookCaption', 'tiktokCaption']);
+    assert.deepEqual(editableFields('image').map(f => f.key), ['instagramCaption', 'facebookCaption', 'xText']);
+    const base = { profile: 'p', facebookPageId: '1', requestId: 'r', imageUrls: ['a', 'b'], title: 'T', instagramCaption: 'I', facebookCaption: 'F', aiPicture: true, at: null };
+    const c = photoForm({ ...base, platforms: platformsFor('carousel'), tiktokTitle: 'TT', tiktokCaption: 'TD' });
+    assert.equal(c.get('tiktok_title'), 'TT');
+    assert.equal(c.get('tiktok_description'), 'TD');
+    assert.equal(c.get('auto_add_music'), 'true');
+    assert.equal(c.get('tiktok_is_ai_generated'), 'true');
+    assert.equal(c.get('x_title'), null);
+    const i = photoForm({ ...base, platforms: platformsFor('image'), xText: 'XX' });
+    assert.equal(i.get('x_title'), 'XX');
+    assert.equal(i.get('made_with_ai'), 'true');
+    assert.equal(i.get('tiktok_title'), null);
+    // Made before: the title and the Instagram caption stand in.
+    const old = photoForm({ ...base, title: 'x'.repeat(120), platforms: ['tiktok', 'x'] });
+    assert.ok((old.get('tiktok_title') as string).length <= 90);
+    assert.equal(old.get('tiktok_description'), 'I');
+    assert.equal(old.get('x_title'), 'x'.repeat(120));
+    // An edit at Upload-Post: a TikTok photo post's caption is its description, a video's its title.
+    assert.equal(fieldName('carousel', 'tiktokCaption'), 'tiktok_description');
+    assert.equal(fieldName('reel', 'tiktokCaption'), 'tiktok_title');
+    assert.equal(fieldName('image', 'xText'), 'x_title');
 });

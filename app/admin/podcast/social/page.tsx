@@ -34,7 +34,7 @@ export default function SocialPage() {
                             <h1 className="text-3xl font-bold text-amber-400">Social</h1>
                             <p className={`${hint} mt-1 max-w-2xl`}>
                                 Every Short approved at Checkpoint E and scheduled on YouTube goes to Instagram and Facebook by itself, through
-                                Upload-Post: its Reel 3 hours after YouTube publishes it, to TikTok and X too. Times are Eastern. Change the words, hold or cancel a post
+                                Upload-Post: its Reel 3 hours after YouTube publishes it, to TikTok and X too; carousels also go to TikTok, image posts to X. Times are Eastern. Change the words, hold or cancel a post
                                 until a minute before it goes. A Short unscheduled on YouTube has its posts cancelled by the hourly check; Cancel here
                                 acts at once.
                             </p>

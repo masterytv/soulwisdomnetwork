@@ -105,6 +105,8 @@ test('imageCaptions: the quote, the speaker credited, the episode linked and tag
     });
     assert.equal(c.instagramCaption, '“It was all love.”\n\n— Jo Ann H, on Soul Wisdom Collective\n\nFull episodes: https://soulwisdomcollective.com/videos?utm_source=instagram&utm_medium=image&utm_campaign=s1\n\n#nde #soulwisdom');
     assert.match(c.facebookCaption, /utm_source=facebook&utm_medium=image/);
+    // X (D-2026-12-07-feed-tiktok-x): the same words without the link, one post.
+    assert.equal(c.xText, '“It was all love.”\n\n— Jo Ann H, on Soul Wisdom Collective\n\n#nde #soulwisdom');
 });
 
 test('image posts queue one a day at 7:30 pm ET after the Reel', () => {
