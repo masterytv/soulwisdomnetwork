@@ -36,6 +36,7 @@ export default function Navbar() {
     const menuItems = user ? [
         { name: "My profile", href: `/profile/${user.uid}` },
         { name: "Edit profile", href: "/profile/edit" },
+        { name: "Weekly email", href: "/profile/edit#newsletter" },
         ...(isStudio ? [{ name: "Podcast Studio", href: "/admin/podcast" }] : []),
         ...(isAdmin ? [{ name: "Admin console", href: "/admin" }] : []),
     ] : [];

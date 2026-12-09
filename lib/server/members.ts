@@ -6,6 +6,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import type { Member, UserRole } from '@/types/user';
 import { adminAuth, adminDb } from './firebaseAdmin';
+import { statusesByEmail } from './newsletter';
 
 export async function listMembers(): Promise<Member[]> {
     const docs = (await adminDb().collection('users').get()).docs;
@@ -23,11 +24,13 @@ export async function listMembers(): Promise<Member[]> {
         await batch.commit();
     }
 
+    const newsletter = await statusesByEmail([...emails.values()].flatMap(e => (e ? [e] : [])));
     return docs.map(d => ({
         uid: d.id,
         displayName: (d.get('displayName') as string | undefined) ?? null,
         email: emails.get(d.id) ?? null,
         role: (d.get('role') as UserRole | undefined) ?? 'user',
         banned: d.get('banned') === true,
+        newsletter: newsletter.get(emails.get(d.id)?.trim().toLowerCase() ?? '') ?? null,
     }));
 }

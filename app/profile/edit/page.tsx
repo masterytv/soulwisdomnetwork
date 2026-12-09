@@ -4,8 +4,11 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { doc, updateDoc } from "firebase/firestore";
 import AuthGuard from "@/components/auth/AuthGuard";
+import NewsletterMember from "@/components/NewsletterMember";
 import { useAuth } from "@/context/AuthContext";
 import { LIMITS } from "@/lib/community";
+import { NEWSLETTER_MEMBER_URL } from "@/lib/newsletter";
+import { studioFetch } from "@/lib/studioClient";
 import { db } from "@/lib/firebase/config";
 
 // Members choose the name others see, any name they like, and a short bio. Their email and
@@ -23,6 +26,8 @@ function EditProfile() {
     // New members land here from sign-up (app/login) to pick their name. (This only renders in
     // the browser: AuthProvider waits for sign-in.)
     const [welcome] = useState(() => new URLSearchParams(window.location.search).has("welcome"));
+    // New members are on the weekly email unless they untick it (Tom, 2026-12-09: members get the newsletter).
+    const [joinNewsletter, setJoinNewsletter] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
 
@@ -41,6 +46,10 @@ function EditProfile() {
                 bio: bio.trim(),
                 ...(removePhoto ? { photoURL: null } : {}),
             });
+            if (welcome && joinNewsletter) {
+                await studioFetch(NEWSLETTER_MEMBER_URL, { method: "PUT", body: JSON.stringify({ subscribed: true }) })
+                    .catch(e => console.error("Weekly email sign-up failed:", e));
+            }
             await refreshProfile();
             router.push(welcome ? "/dashboard" : `/profile/${user.uid}`);
         } catch (err) {
@@ -81,6 +90,16 @@ function EditProfile() {
                     </label>
                 )}
 
+                {welcome && (
+                    <label className="flex items-start gap-3 text-sm text-ocean-700 dark:text-ocean-200">
+                        <input type="checkbox" checked={joinNewsletter} onChange={e => setJoinNewsletter(e.target.checked)} className="mt-1" />
+                        <span>
+                            Send me <strong>Soul Wisdom Video of the Week</strong>: one email every Tuesday. Unsubscribe anytime,
+                            here or from any email.
+                        </span>
+                    </label>
+                )}
+
                 {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
                 <div className="flex justify-end gap-2">
                     {!welcome && (
@@ -91,6 +110,7 @@ function EditProfile() {
                     </button>
                 </div>
             </form>
+            {!welcome && <div className="max-w-lg mx-auto mt-4"><NewsletterMember id="newsletter" /></div>}
         </div>
     );
 }
