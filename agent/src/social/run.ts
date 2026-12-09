@@ -20,9 +20,9 @@ import { getStorage } from 'firebase-admin/storage';
 import type { TimedWord } from '../../../lib/retime';
 import { wordsBetween } from '../../../lib/shorts';
 import { episodeLink } from '../../../lib/publishing';
-import { reelCaptions } from '../../../lib/social/captions';
+import { reelCaptions, widenedContent } from '../../../lib/social/captions';
 import {
-    autopostOn, etLabel, FEED_KINDS, feedPostAt, REQUEUE_FREEZE_MS, requeueFeed, KIND_LABELS, LIVE_STATUSES, PLANNED_KINDS, platformsFor, postId, reelPostAt, scheduleFor,
+    autopostOn, CATCHUP_PLATFORMS, catchupPostAt, etLabel, isVideoKind, widenedPlatforms, FEED_KINDS, feedPostAt, REQUEUE_FREEZE_MS, requeueFeed, KIND_LABELS, LIVE_STATUSES, PLANNED_KINDS, platformsFor, postId, reelPostAt, scheduleFor,
     socialStart, statusFromResults, tooLate, whyNot, youtubeVerdict, type CarouselContent, type ImageContent, type PostContent, type PlatformResult, type PostKind,
     type ReelContent, type SocialPost, type YoutubeState,
 } from '../../../lib/social/plan';
@@ -37,7 +37,7 @@ import { makeImagePost } from './image';
 import { HOST_FRAME_EVERY, hostFrameAllowed, originalMsOf } from '../../../lib/social/picture';
 import { OverLimit } from './spending';
 
-type Mode = 'plan' | 'check' | 'send';
+type Mode = 'plan' | 'check' | 'send' | 'report';
 
 function required(name: string) {
     const value = process.env[name];
@@ -46,7 +46,7 @@ function required(name: string) {
 }
 
 const mode = (process.env.SOCIAL_MODE || 'check') as Mode;
-if (!['plan', 'check', 'send'].includes(mode)) throw new Error(`Not a social job: ${mode}`);
+if (!['plan', 'check', 'send', 'report'].includes(mode)) throw new Error(`Not a social job: ${mode}`);
 const onlyEpisode = process.env.EPISODE_ID?.trim() || '';
 if (onlyEpisode && !/^[\w-]{10,}$/.test(onlyEpisode)) throw new Error(`Not a valid episode ID: ${onlyEpisode}`);
 const onlyPost = process.env.POST_ID?.trim() || '';
@@ -346,7 +346,7 @@ async function send(ref: DocumentReference, config: UploadPostConfig): Promise<v
     const at = scheduleFor(post.postAt, now);
     try {
         let out;
-        if (post.kind === 'reel') {
+        if (isVideoKind(post.kind)) {
             const c = post.content as ReelContent;
             out = await sendReel(config, {
                 requestId, platforms, videoUrl: await signed(c.videoPath), coverUrl: c.coverPath ? await signed(c.coverPath) : null,
@@ -379,6 +379,91 @@ async function send(ref: DocumentReference, config: UploadPostConfig): Promise<v
     }
 }
 
+// ─── Posts planned before TikTok and X, and the earlier Shorts (D-2026-12-09-catchup) ─────────
+
+// Each post planned before its kind went to TikTok or X, still ahead by more than two hours, gets its kind's platforms
+// now and the words those platforms need, written from its own Instagram caption. One already handed over is taken
+// back from Upload-Post first and handed over again (a new request ID: send counts it) at its own time.
+async function widenQueued(config: UploadPostConfig): Promise<number> {
+    const now = Date.now();
+    let changed = 0;
+    for (const d of (await posts.where('status', 'in', LIVE_STATUSES).orderBy('postAt').get()).docs) {
+        const post = d.data() as SocialPost;
+        const platforms = widenedPlatforms(post.kind, post.platforms);
+        if (!platforms || !post.content || post.postAt - now <= REQUEUE_FREEZE_MS) continue;
+        if (post.status === 'sent' && !post.uploadPost?.scheduled) continue;      // posting now: leave it
+        try {
+            const wasSent = post.status === 'sent';
+            if (wasSent && post.uploadPost?.jobId) await cancelScheduled(config, post.uploadPost.jobId);
+            await update(d.ref, {
+                platforms,
+                content: { ...post.content, ...widenedContent(post.kind, post.content as never) } as PostContent,
+                ...(wasSent ? { status: 'waiting' as const } : {}),
+            });
+            if (wasSent && autopost) await send(d.ref, config);
+            changed++;
+            console.log(`  ➕ ${KIND_LABELS[post.kind]} "${post.shortTitle}" (${etLabel(post.postAt)}) now also to ${platforms.filter(p => !post.platforms.includes(p)).join(' and ')}`);
+        } catch (error) {
+            console.warn(`  ⚠️ Widening ${KIND_LABELS[post.kind]} "${post.shortTitle}": ${(error as Error).message}`);
+        }
+    }
+    return changed;
+}
+
+// An earlier Short to TikTok and X: each Reel that went out before TikTok and X were added goes to those two only, oldest
+// first, one a day at 3 pm ET, while YouTube still shows the Short public. The next is planned once the last has gone.
+async function planCatchup(config: UploadPostConfig): Promise<number> {
+    const now = Date.now();
+    const recent = (await posts.where('kind', '==', 'catchup').get()).docs.map(d => d.data() as SocialPost);
+    if (recent.some(p => ['waiting', 'sent', 'held'].includes(p.status) || p.postAt > now - 20 * 3_600_000)) return 0;
+    const done = new Set(recent.map(p => `${p.episodeId}_${p.shortId}`));
+    const reels = (await posts.where('kind', '==', 'reel').get()).docs.map(d => d.data() as SocialPost)
+        .filter(p => ['posted', 'partial'].includes(p.status) && p.content && !p.platforms.includes('tiktok') && !done.has(`${p.episodeId}_${p.shortId}`))
+        .sort((a, b) => a.postAt - b.postAt);
+    if (!reels.length) return 0;
+    const states = await youtubeStates(reels.slice(0, 5).map(p => p.youtube.videoId));
+    for (const reel of reels.slice(0, 5)) {
+        const isPublic = youtubeVerdict(states.get(reel.youtube.videoId), reel.youtube.publishAt).verdict !== 'cancel';
+        const post: SocialPost = {
+            ...reel, kind: 'catchup', platforms: [...CATCHUP_PLATFORMS],
+            postAt: isPublic ? catchupPostAt(now) : now,
+            status: isPublic ? 'waiting' : 'cancelled',
+            reason: isPublic ? (autopost ? null : AUTOPOST_OFF) : 'Not posted: YouTube no longer shows this Short public',
+            content: { ...reel.content!, ...widenedContent('catchup', reel.content as never) } as PostContent,
+            uploadPost: null, results: {}, createdAt: now, updatedAt: now,
+        };
+        const ref = posts.doc(postId(reel.episodeId, reel.shortId, 'catchup'));
+        try {
+            await ref.create(post);
+        } catch {
+            return 0;      // another run made it first
+        }
+        if (!isPublic) continue;
+        console.log(`  ➕ Earlier Short "${reel.shortTitle}" to TikTok and X for ${etLabel(post.postAt)}`);
+        if (autopost) await send(ref, config);
+        return 1;
+    }
+    return 0;
+}
+
+// ─── Read only: what is planned and how it went ─────────────────────────────────
+
+// Every post from the last 7 days and ahead, one line each: its time, kind, Short, platforms, status, and each platform's
+// link or error. Reads Firestore only; never Upload-Post or YouTube. The words are already public on the platforms.
+async function report(): Promise<void> {
+    const since = Date.now() - 7 * 24 * 3_600_000;
+    const docs = (await posts.where('postAt', '>=', since).orderBy('postAt').get()).docs;
+    console.log(`📋 ${docs.length} posts from ${etLabel(since)} on`);
+    for (const d of docs) {
+        const p = d.data() as SocialPost;
+        const results = p.platforms.map(pl => {
+            const r = p.results?.[pl];
+            return r ? `${pl} ${r.ok ? `✓ ${r.url ?? ''}` : `✗ ${(r.error ?? '').slice(0, 120)}`}` : `${pl} –`;
+        }).join(' | ');
+        console.log(`${etLabel(p.postAt)} · ${KIND_LABELS[p.kind] ?? p.kind} · "${p.shortTitle}" · ${p.status}${p.reason ? ` (${p.reason.slice(0, 160)})` : ''}\n    ${results}`);
+    }
+}
+
 // ─── The hourly check ───────────────────────────────────────────────────────────
 
 const MAX_SENDS = 3;
@@ -386,6 +471,11 @@ const MAX_SENDS = 3;
 async function check(config: UploadPostConfig): Promise<void> {
     const made = await planAll(config);
     const requeued = await requeue(config);
+    const widened = await widenQueued(config);
+    const earlier = await planCatchup(config).catch(error => {
+        console.warn(`⚠️ Earlier Shorts: ${(error as Error).message}`);
+        return 0;
+    });
     const now = Date.now();
     const live = (await posts.where('status', 'in', LIVE_STATUSES).orderBy('postAt').get()).docs;
 
@@ -447,10 +537,11 @@ async function check(config: UploadPostConfig): Promise<void> {
         await send(d.ref, config);
         sent++;
     }
-    console.log(`✅ Planned ${made}, put in YouTube order ${requeued}, cancelled ${cancelled}, moved ${moved}, read back ${read}, retried ${sent}`);
+    console.log(`✅ Planned ${made}, put in YouTube order ${requeued}, widened to TikTok and X ${widened}, earlier Shorts ${earlier}, cancelled ${cancelled}, moved ${moved}, read back ${read}, retried ${sent}`);
 }
 
 async function main() {
+    if (mode === 'report') return report();
     const missing = missingSettings();
     const config = missing.length ? null : configFrom();
     if (!config) console.warn(`⚠️ Posting is not set up yet (${missing.join(', ')} missing): posts are planned, not handed over`);

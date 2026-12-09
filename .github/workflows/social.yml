@@ -6,6 +6,7 @@
 #   plan:  one episode's posts (or every episode's), handed over with their times. podcast_shorts.yml runs the same
 #          after it schedules Shorts.
 #   send:  one post (post_id), after Post on the Studio's Social page.
+#   report: read only: every post from the last 7 days and ahead, with its platforms, status and links (Firestore only).
 # Each post is handed to Upload-Post with its own time, so these runs starting late never make a post late.
 # Runs from `main`, like the podcast jobs.
 
@@ -18,11 +19,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'check, plan or send'
+        description: 'check, plan, send or report'
         required: true
         default: 'check'
         type: choice
-        options: [check, plan, send]
+        options: [check, plan, send, report]
       episode_id:
         description: 'plan: this episode only (blank: every episode)'
         required: false
@@ -61,10 +62,12 @@ jobs:
 
     # The Reel's cover is a still of the Short; the image posts' frames come from the final cut.
     - name: Install ffmpeg
+      if: ${{ github.event_name == 'schedule' || inputs.mode != 'report' }}
       uses: ./.github/actions/ffmpeg
 
     # The cards are drawn in headless Chromium (agent/src/social/cards.ts).
     - name: Install Chromium
+      if: ${{ github.event_name == 'schedule' || inputs.mode != 'report' }}
       run: npx playwright install --with-deps chromium
 
     - name: Run social publishing
