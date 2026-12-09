@@ -282,7 +282,14 @@ sign-ups in, welcomes sent once, unsubscribes back) after a sign-up and daily, a
 on its first weekly run within 36 hours of it (`nextSend`; Tom, 2026-11-24, after GitHub started it hours late), and
 emails `ALERT_EMAIL` the link to cancel it. Google Cloud Scheduler starts the weekly run on Monday evening (a job in this
 project calling GitHub's workflow_dispatch); the workflow's own Monday and Tuesday schedule is the backup. Repo variable `NEWSLETTER_AUTOSEND=off` makes it a draft instead.
-Sent from newsletter@soulwisdomcollective.com (verified in Resend). The public logs show counts, never addresses.
+**Members** (Tom, 2026-12-09: "add all the members to the newsletter with a clear opt-out button"): a member's own
+Subscribe / Unsubscribe button on the feed's sidebar and under Edit profile (`components/NewsletterMember.tsx`,
+`/api/newsletter`, for their sign-in address), a ticked box when a new member chooses their name, and **Add all members**
+in `/admin` (`addAllMembers`: confirmed addresses only, never anyone who unsubscribed; `source: 'member'`). Every welcome
+has a one-click Unsubscribe button and a List-Unsubscribe header (`/newsletter/unsubscribe`, public, the token on the
+subscriber's document is the proof); a member's welcome says they were added as a member. An unsubscribe made on the
+site takes them out of the Soul Wisdom segment only, never Resend as a whole (its contacts are shared with Project
+Profound's "NDE of the Week"). Sent from newsletter@soulwisdomcollective.com (verified in Resend). The public logs show counts, never addresses.
 
 **Daily spending limit:** the Studio's paid runs (show notes and redrafts, b-roll images, final cut
 transcript, thumbnails, shorts picks and titles, clips suggestions, titles and thumbnail moments, highlight suggestions, social posts, translations, retakes, transcribing an uploaded recording) can spend at most $20 in any 24 hours

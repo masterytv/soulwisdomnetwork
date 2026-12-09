@@ -66,7 +66,8 @@ test('the email: our links tagged, Resend\'s unsubscribe, nothing unescaped', ()
     assert.match(html, /projectprofound\.org\/\?utm_source=newsletter/);
     assert.ok(html.includes('A &lt;b&gt;bold&lt;/b&gt; title'));
     assert.ok(!html.includes('<b>bold</b>'));
-    assert.match(welcomeHtml(), /Every Tuesday morning/);
+    assert.match(welcomeHtml({ member: false, unsubscribeUrl: null }), /Every Tuesday morning/);
+    assert.doesNotMatch(welcomeHtml({ member: false, unsubscribeUrl: null }), />Unsubscribe</);
 });
 
 test('makes Tuesday\'s email ahead, from Monday, scheduled for 9:00 am ET (Tom, 2026-11-24)', () => {
@@ -83,4 +84,15 @@ test('makes Tuesday\'s email ahead, from Monday, scheduled for 9:00 am ET (Tom, 
     assert.equal(nextSend(new Date('2026-12-01T16:00:00Z'))?.at.toISOString(), '2026-12-01T16:10:00.000Z');
     // Across the spring clock change: Tuesday 9:00 am EDT.
     assert.deepEqual(nextSend(new Date('2027-03-15T22:00:00Z')), { day: '2027-03-16', at: new Date('2027-03-16T13:00:00Z') });
+});
+
+test('welcomeHtml: a member is told why they get it, and every welcome with a link has the Unsubscribe button', () => {
+    const url = 'https://soulwisdomcollective.com/newsletter/unsubscribe?id=a&t=b';
+    const member = welcomeHtml({ member: true, unsubscribeUrl: url });
+    assert.match(member, /As a member of the Soul Wisdom Collective community/);
+    assert.match(member, /href="https:\/\/soulwisdomcollective.com\/newsletter\/unsubscribe\?id=a&amp;t=b"[^>]*>Unsubscribe</);
+    assert.match(member, /Edit profile/);
+    const signup = welcomeHtml({ member: false, unsubscribeUrl: url });
+    assert.match(signup, /Thank you for signing up/);
+    assert.match(signup, />Unsubscribe</);
 });
