@@ -9,6 +9,8 @@ export interface Member {
     email: string | null;
     role: UserRole;
     banned: boolean;
+    // On "Soul Wisdom Video of the Week" at their sign-in address; null when never on the list.
+    newsletter: 'subscribed' | 'unsubscribed' | null;
 }
 
 export interface UserProfile {

@@ -58,6 +58,25 @@ export default function AdminPage() {
         }
     };
 
+    // Every member with a confirmed address onto the weekly email (app/api/admin/newsletter); nobody who unsubscribed.
+    const [adding, setAdding] = useState(false);
+    const [added, setAdded] = useState("");
+    const addMembers = async () => {
+        if (!confirm("Add every member with a confirmed email address to Soul Wisdom Video of the Week?\n\n"
+            + "Each gets a welcome email saying they were added as a member, with a one-click Unsubscribe button. "
+            + "Members who unsubscribed before are not added back.")) return;
+        setAdding(true);
+        try {
+            const r = await studioFetch<{ added: number; already: number; unconfirmed: number }>("/api/admin/newsletter", { method: "POST" });
+            setAdded(`Added ${r.added}. ${r.already} already on the list or unsubscribed${r.unconfirmed ? `; ${r.unconfirmed} left out (email not confirmed)` : ""}. Welcome emails go out within a few minutes.`);
+            await fetchUsers();
+        } catch (error) {
+            setAdded((error as Error).message);
+        } finally {
+            setAdding(false);
+        }
+    };
+
     if (loading) return <div className="p-8 text-center text-white">Loading...</div>;
 
     if (profile?.role !== 'admin') {
@@ -87,6 +106,21 @@ export default function AdminPage() {
                         </div>
                     </div>
 
+                    <div className="mb-6 flex flex-wrap items-center gap-3 bg-[#1E1035]/50 border border-white/5 rounded-2xl p-4">
+                        <div className="flex-1 min-w-[16rem]">
+                            <h2 className="font-bold text-white">Soul Wisdom Video of the Week</h2>
+                            <p className="text-sm text-gray-400">
+                                {users.filter(u => u.newsletter === "subscribed").length} of {users.length} members subscribed.
+                                Members turn it on or off on the feed and under Edit profile; every welcome email has a one-click unsubscribe.
+                            </p>
+                            {added && <p className="mt-1 text-sm text-amber-300" role="status">{added}</p>}
+                        </div>
+                        <button type="button" onClick={addMembers} disabled={adding}
+                            className="text-sm px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold disabled:opacity-60">
+                            {adding ? "Adding…" : "Add all members"}
+                        </button>
+                    </div>
+
                     <div className="bg-[#1E1035]/50 border border-white/5 rounded-2xl overflow-hidden">
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
@@ -94,6 +128,7 @@ export default function AdminPage() {
                                     <tr className="bg-white/5 border-b border-white/10 text-gray-400 text-sm uppercase">
                                         <th className="p-4">User</th>
                                         <th className="p-4">Email</th>
+                                        <th className="p-4">Weekly email</th>
                                         <th className="p-4">Role</th>
                                         <th className="p-4 text-right">Actions</th>
                                     </tr>
@@ -106,6 +141,11 @@ export default function AdminPage() {
                                                 {user.banned && <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-bold bg-red-500/20 text-red-300">Banned</span>}
                                             </td>
                                             <td className="p-4 text-gray-400">{user.email}</td>
+                                            <td className="p-4 text-sm">
+                                                {user.newsletter === "subscribed" ? <span className="text-green-400">Subscribed</span>
+                                                    : user.newsletter === "unsubscribed" ? <span className="text-gray-500">Unsubscribed</span>
+                                                        : <span className="text-gray-600">Not on the list</span>}
+                                            </td>
                                             <td className="p-4">
                                                 <span className={`px-2 py-1 rounded-full text-xs font-bold ${user.role === 'admin'
                                                         ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'

@@ -164,21 +164,32 @@ export function weeklyHtml(email: WeeklyEmail, campaign: string): string {
     ${videoBlock}${episodeBlock}
     <hr style="border:none;border-top:1px solid #3b2d5c;margin:8px 0 24px">
     ${p(`Curious about other people’s near-death experiences? Search thousands of first-hand accounts at ${a(tagged('https://projectprofound.org', campaign), 'Project Profound')}, our sister site.`)}
-    <p style="font-size:12px;color:#9a8fb5;line-height:1.6">You’re receiving this because you signed up at soulwisdomcollective.com. <a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#9a8fb5">Unsubscribe</a></p>
+    <p style="font-size:12px;color:#9a8fb5;line-height:1.6">You’re receiving this because you signed up or are a member at soulwisdomcollective.com. <a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#9a8fb5">Unsubscribe</a></p>
   </div>
 </body></html>`;
 }
 
-// The welcome email, sent once by the sync job after someone signs up.
-export function welcomeHtml(): string {
+// The welcome email, sent once by the sync job after someone signs up, or after a member is added (Tom, 2026-12-09:
+// "add all the members to the newsletter with a clear opt-out button"). A member's says why they are getting it, and
+// every welcome has an Unsubscribe button that needs no sign-in (lib/newsletter.ts unsubscribePageUrl).
+export function welcomeHtml(o: { member: boolean; unsubscribeUrl: string | null }): string {
+    const intro = o.member
+        ? 'As a member of the Soul Wisdom Collective community, you’re now on our weekly email. Every Tuesday morning you’ll get one email: the week’s most-watched Soul Wisdom video and our newest podcast episode.'
+        : 'Thank you for signing up. Every Tuesday morning you’ll get one email: the week’s most-watched Soul Wisdom video and our newest podcast episode.';
+    const optOut = o.unsubscribeUrl ? `
+    <div style="border:1px solid #3b2d5c;border-radius:12px;padding:20px;margin:0 0 24px;text-align:center">
+      <p style="font-size:15px;line-height:1.6;color:#d6d0e6;margin:0 0 14px">${o.member ? 'Don’t want it? No problem: one click and you’re off the list.' : 'Changed your mind? One click and you’re off the list.'}</p>
+      <a href="${esc(o.unsubscribeUrl)}" style="display:inline-block;border:1px solid #9a8fb5;color:#ffffff;font-size:14px;font-weight:700;padding:10px 24px;border-radius:999px;text-decoration:none">Unsubscribe</a>
+    </div>` : '';
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
 <body style="margin:0;padding:0;background:#140c24;font-family:Helvetica,Arial,sans-serif">
   <div style="max-width:600px;margin:0 auto;padding:40px 24px;background:#140c24">
     <div style="text-align:center;margin-bottom:24px"><img src="${LOGO}" alt="Soul Wisdom Collective" width="140" height="100" style="display:inline-block"></div>
     <h1 style="font-size:24px;font-weight:700;color:#ffffff;margin:0 0 16px">Welcome to Soul Wisdom Video of the Week</h1>
-    <p style="font-size:16px;line-height:1.65;color:#d6d0e6;margin:0 0 16px">Thank you for signing up. Every Tuesday morning you’ll get one email: the week’s most-watched Soul Wisdom video and our newest podcast episode.</p>
+    <p style="font-size:16px;line-height:1.65;color:#d6d0e6;margin:0 0 16px">${intro}</p>
     <p style="font-size:16px;line-height:1.65;color:#d6d0e6;margin:0 0 24px">Until then, every conversation is at <a href="${SITE}/videos?utm_source=newsletter&amp;utm_medium=email&amp;utm_campaign=welcome" style="color:#fbbf24">soulwisdomcollective.com</a>.</p>
-    <p style="font-size:12px;color:#9a8fb5;line-height:1.6">You signed up at soulwisdomcollective.com. Every weekly email has an unsubscribe link, or reply to this one and we’ll take you off.</p>
+    ${optOut}
+    <p style="font-size:12px;color:#9a8fb5;line-height:1.6">${o.member ? 'You’re a member at soulwisdomcollective.com. Members can also turn this email on or off under Edit profile.' : 'You signed up at soulwisdomcollective.com.'} Every weekly email has an unsubscribe link, or reply to this one and we’ll take you off.</p>
   </div>
 </body></html>`;
 }

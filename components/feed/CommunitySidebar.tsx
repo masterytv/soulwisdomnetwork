@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NewsletterMember from "../NewsletterMember";
 
 // About the community and its rules, beside the feed. One community for now.
 export default function CommunitySidebar() {
@@ -17,6 +18,7 @@ export default function CommunitySidebar() {
                     </Link>
                 </div>
             </section>
+            <NewsletterMember />
             <section className="bg-white dark:bg-ocean-900 rounded-lg border border-sand-200 dark:border-ocean-800 p-4">
                 <h2 className="text-xs font-bold uppercase tracking-wide text-ocean-500 mb-2">Community rules</h2>
                 <ol className="text-sm text-ocean-700 dark:text-ocean-300 space-y-2 list-decimal list-inside">
