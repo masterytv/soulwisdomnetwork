@@ -7,6 +7,7 @@
 #          after it schedules Shorts.
 #   send:  one post (post_id), after Post on the Studio's Social page.
 #   report: read only: every post from the last 7 days and ahead, with its platforms, status and links (Firestore only).
+#   diagnose: read only: Upload-Post's own answer for each Reel of the last 10 days (agent/src/social/diagnose.ts).
 # Each post is handed to Upload-Post with its own time, so these runs starting late never make a post late.
 # Runs from `main`, like the podcast jobs.
 
@@ -19,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'check, plan, send or report'
+        description: 'check, plan, send, report or diagnose'
         required: true
         default: 'check'
         type: choice
@@ -87,4 +88,4 @@ jobs:
         YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
         YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
         YOUTUBE_PLAYLIST_ID: ${{ vars.YOUTUBE_PLAYLIST_ID }}
-      run: npx tsx agent/src/social/${{ inputs.mode == 'diagnose' && 'linkcheck' || 'run' }}.ts
+      run: npx tsx agent/src/social/${{ inputs.mode == 'diagnose' && 'diagnose' || 'run' }}.ts

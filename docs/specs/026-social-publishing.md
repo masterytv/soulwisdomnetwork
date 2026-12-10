@@ -131,7 +131,14 @@ Queries, with their composite indexes in `firestore.indexes.json`:
 - the last day taken by a kind: `kind ==` ordered by `postAt` desc (index `kind` + `postAt`).
 
 Each Reel's cover is a still of its Short 1.5 s in (`reel-cover.jpg`). Cards and frames live in Storage under `social/{episodeId}/{shortId}/` (Storage stays closed to the browser). Upload-Post
-gets each file by a signed URL valid for an hour, made when the post is handed over; it copies the media into the job.
+gets each file by a signed URL valid for an hour, made when the post is handed over; it copies the media into the job. The
+**Reel's cover is the exception** (2026-12-10): Upload-Post passes it to Instagram, TikTok and X as a link fetched at the
+post's time, days later, so a signed link had expired and every Reel from Dec 1 to Dec 10 failed on Instagram ("Invalid
+cover_url... Could not fetch cover_url"). The cover now goes as a link that never expires (a Firebase download token on
+the file, `lastingLink` in `agent/src/social/run.ts`; the still of a public Short), and the check hands over again, with
+it, every Reel and earlier Short set for later with the old link (`needsNewCover`, marked `uploadPost.coverLink`).
+Upload-Post's reason for a failure is `error_message`. `social.yml` mode `diagnose` (read only) prints Upload-Post's own
+answer for each Reel of the last 10 days.
 The Studio shows them through signed URLs made when the page loads.
 
 ## The Studio

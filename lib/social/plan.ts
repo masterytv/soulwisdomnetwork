@@ -284,7 +284,18 @@ export interface CarouselContent {
 
 export type PostContent = ReelContent | ImageContent | CarouselContent;
 
-export interface UploadPostRef { jobId: string | null; requestId: string; scheduled: boolean; sentAt: number; sends: number }
+// coverLink: the cover went as a link that never expires. Before 2026-12-10 it went as a signed link of one hour, which
+// Instagram (and TikTok and X) fetch only at the post's time, days later: every Reel then failed on Instagram with
+// "Could not fetch cover_url".
+export interface UploadPostRef { jobId: string | null; requestId: string; scheduled: boolean; sentAt: number; sends: number; coverLink?: boolean }
+
+// A Reel or earlier Short handed over for later with a cover link that will have expired by its time: hand it over
+// again, while there is time to. Pure, for the tests.
+export function needsNewCover(post: Pick<SocialPost, 'kind' | 'status' | 'postAt' | 'uploadPost' | 'content'>, now: number): boolean {
+    if (!isVideoKind(post.kind) || post.status !== 'sent' || !post.uploadPost?.scheduled || post.uploadPost.coverLink) return false;
+    if (!(post.content as ReelContent | null)?.coverPath) return false;
+    return post.postAt - now > REQUEUE_FREEZE_MS;
+}
 
 export interface SocialPost {
     kind: PostKind;
