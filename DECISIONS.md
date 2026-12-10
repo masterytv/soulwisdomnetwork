@@ -96,3 +96,6 @@ entry here (as in `masterytv/short-maker`'s DECISIONS.md, whose entries cover Pr
 - **What it doesn't allow:** any Reel again on Facebook, TikTok or X; any Reel whose Instagram post went up; any Reel
   posted after that time; more than two a day; any other account; an AI agent posting during a working session.
 - **Off switch:** repo variable `SOCIAL_AUTOPOST=off` (each then waits for Post), or Cancel on the Social page.
+- **Then, 22 rather than 16** (2026-12-10, about 11:10 am ET): the first run found 22 such Reels, six of them from late
+  November (the first count looked back only 10 days), and set them two a day from Dec 11 to Dec 21. Asked whether to
+  keep all 22 or only the 16, Tom: "keep all 22".
