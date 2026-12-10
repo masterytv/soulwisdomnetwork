@@ -12,6 +12,7 @@
 // agent/src/social/image.ts), story carousels (stage 4, agent/src/social/carousel.ts).
 
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { cert, initializeApp } from 'firebase-admin/app';
@@ -23,7 +24,7 @@ import { episodeLink } from '../../../lib/publishing';
 import { reelCaptions, widenedContent } from '../../../lib/social/captions';
 import {
     autopostOn, CATCHUP_PLATFORMS, catchupPostAt, etLabel, isVideoKind, widenedPlatforms, FEED_KINDS, feedPostAt, REQUEUE_FREEZE_MS, requeueFeed, KIND_LABELS, LIVE_STATUSES, PLANNED_KINDS, platformsFor, postId, reelPostAt, scheduleFor,
-    socialStart, statusFromResults, tooLate, whyNot, youtubeVerdict, type CarouselContent, type ImageContent, type PostContent, type PlatformResult, type PostKind,
+    needsNewCover, socialStart, statusFromResults, tooLate, whyNot, youtubeVerdict, type CarouselContent, type ImageContent, type PostContent, type PlatformResult, type PostKind,
     type ReelContent, type SocialPost, type YoutubeState,
 } from '../../../lib/social/plan';
 import { cancelScheduled, configFrom, missingSettings, patchScheduled, postState, sendPhotos, sendReel, type UploadPostConfig } from '../../../lib/social/uploadPost';
@@ -63,6 +64,19 @@ const AUTOPOST_OFF = 'Posting by itself is off (SOCIAL_AUTOPOST): press Post';
 
 const finalAtOf = (episode: Episode) => (episode.final?.finishedAt as Timestamp | undefined)?.toMillis?.() ?? 0;
 const signed = (file: string) => bucket.file(file).getSignedUrl({ action: 'read', expires: Date.now() + LINK_MS }).then(([u]) => u);
+
+// A link to a Reel's cover that never expires (a Firebase download token on the file), since Instagram, TikTok and X
+// fetch the cover only at the post's time, days after it was handed over. The cover is a still of a public Short.
+async function lastingLink(file: string): Promise<string> {
+    const f = bucket.file(file);
+    const [meta] = await f.getMetadata();
+    let token = String((meta.metadata as Record<string, unknown> | undefined)?.firebaseStorageDownloadTokens ?? '').split(',')[0];
+    if (!token) {
+        token = randomUUID();
+        await f.setMetadata({ metadata: { firebaseStorageDownloadTokens: token } });
+    }
+    return `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(file)}?alt=media&token=${token}`;
+}
 
 function youtube() {
     return createYoutube({
@@ -349,7 +363,7 @@ async function send(ref: DocumentReference, config: UploadPostConfig): Promise<v
         if (isVideoKind(post.kind)) {
             const c = post.content as ReelContent;
             out = await sendReel(config, {
-                requestId, platforms, videoUrl: await signed(c.videoPath), coverUrl: c.coverPath ? await signed(c.coverPath) : null,
+                requestId, platforms, videoUrl: await signed(c.videoPath), coverUrl: c.coverPath ? await lastingLink(c.coverPath) : null,
                 seconds: c.seconds, synthetic: c.synthetic, title: c.title, instagramCaption: c.instagramCaption,
                 facebookTitle: c.facebookTitle, facebookDescription: c.facebookDescription, tiktokCaption: c.tiktokCaption, xText: c.xText, at,
             });
@@ -369,7 +383,7 @@ async function send(ref: DocumentReference, config: UploadPostConfig): Promise<v
         }
         await update(ref, {
             status: 'sent', reason: null,
-            uploadPost: { jobId: out.jobId, requestId: out.requestId, scheduled: out.scheduled, sentAt: now, sends },
+            uploadPost: { jobId: out.jobId, requestId: out.requestId, scheduled: out.scheduled, sentAt: now, sends, ...(isVideoKind(post.kind) ? { coverLink: true } : {}) },
         });
         console.log(`  📤 ${post.kind} "${post.shortTitle}" ${out.scheduled ? `set for ${etLabel(post.postAt)}` : 'posting now'}`);
     } catch (error) {
@@ -408,6 +422,26 @@ async function widenQueued(config: UploadPostConfig): Promise<number> {
         }
     }
     return changed;
+}
+
+// Reels and earlier Shorts handed over with a cover link that expires before their time (all of them before
+// 2026-12-10): cancelled at Upload-Post and handed over again with a lasting one.
+async function renewCovers(config: UploadPostConfig): Promise<number> {
+    const now = Date.now();
+    let renewed = 0;
+    for (const d of (await posts.where('status', '==', 'sent').get()).docs) {
+        const post = d.data() as SocialPost;
+        if (!needsNewCover(post, now)) continue;
+        try {
+            if (post.uploadPost?.jobId) await cancelScheduled(config, post.uploadPost.jobId);
+            await update(d.ref, { status: 'waiting' });
+            await send(d.ref, config);
+            renewed++;
+        } catch (error) {
+            console.warn(`  ⚠️ New cover for ${KIND_LABELS[post.kind]} "${post.shortTitle}": ${(error as Error).message}`);
+        }
+    }
+    return renewed;
 }
 
 // An earlier Short to TikTok and X: each Reel that went out before TikTok and X were added goes to those two only, oldest
@@ -472,6 +506,7 @@ async function check(config: UploadPostConfig): Promise<void> {
     const made = await planAll(config);
     const requeued = await requeue(config);
     const widened = await widenQueued(config);
+    const covers = await renewCovers(config);
     const earlier = await planCatchup(config).catch(error => {
         console.warn(`⚠️ Earlier Shorts: ${(error as Error).message}`);
         return 0;
@@ -537,7 +572,7 @@ async function check(config: UploadPostConfig): Promise<void> {
         await send(d.ref, config);
         sent++;
     }
-    console.log(`✅ Planned ${made}, put in YouTube order ${requeued}, widened to TikTok and X ${widened}, earlier Shorts ${earlier}, cancelled ${cancelled}, moved ${moved}, read back ${read}, retried ${sent}`);
+    console.log(`✅ Planned ${made}, put in YouTube order ${requeued}, widened to TikTok and X ${widened}, new covers ${covers}, earlier Shorts ${earlier}, cancelled ${cancelled}, moved ${moved}, read back ${read}, retried ${sent}`);
 }
 
 async function main() {

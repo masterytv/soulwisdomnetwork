@@ -218,7 +218,7 @@ export function parseResults(raw: unknown): Record<string, PlatformResult> {
             ok: r.success === true,
             url: str('url', 'post_url'),
             postId: str('post_id', 'platform_post_id', 'video_id', 'publish_id'),
-            error: r.success === true ? null : str('error', 'message', 'skip_reason'),
+            error: r.success === true ? null : str('error_message', 'error', 'message', 'skip_reason'),
         };
     };
     if (Array.isArray(raw)) {
