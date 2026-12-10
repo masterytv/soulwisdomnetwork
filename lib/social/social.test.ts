@@ -321,7 +321,7 @@ test('photoForm: the carousel to TikTok, the image post to X (D-2026-12-07-feed-
 });
 
 // D-2026-12-09-catchup: the queue widened to TikTok and X, and the earlier Shorts.
-import { CATCHUP_PLATFORMS, catchupPostAt, isVideoKind, widenedPlatforms } from './plan';
+import { CATCHUP_PLATFORMS, catchupPostAt, isVideoKind, needsNewCover, widenedPlatforms } from './plan';
 import { widenedContent } from './captions';
 
 test('a post planned before TikTok and X gets its kind’s platforms; nothing else changes', () => {
@@ -353,4 +353,24 @@ test('an earlier Short goes to TikTok and X only, at 3 pm ET today if far enough
     assert.equal(catchupPostAt(Date.parse('2026-12-09T19:45:00Z')), Date.parse('2026-12-10T20:00:00Z'));
     assert.deepEqual(editableFields('catchup').map(f => f.key), ['tiktokCaption', 'xText']);
     assert.equal(fieldName('catchup', 'tiktokCaption'), 'tiktok_title');
+});
+
+// 2026-12-10: every Reel failed on Instagram with "Could not fetch cover_url": the cover went as a signed link of one hour,
+// fetched only at the post's time, days later. Upload-Post's reason is error_message.
+test('Upload-Post error_message, and the Reels to hand over again with a lasting cover', () => {
+    assert.equal(parseResults([{ platform: 'instagram', success: false, error_message: 'Invalid cover_url' }]).instagram.error, 'Invalid cover_url');
+    const now = Date.parse('2026-12-10T15:00:00Z');
+    const reel = {
+        kind: 'reel' as const, status: 'sent' as const, postAt: now + 9 * 3_600_000,
+        uploadPost: { jobId: 'j', requestId: 'r', scheduled: true, sentAt: now - 86_400_000, sends: 1 },
+        content: { coverPath: 'episodes/e/social/c.jpg' } as never,
+    };
+    assert.equal(needsNewCover(reel, now), true);
+    assert.equal(needsNewCover({ ...reel, kind: 'catchup' }, now), true);
+    assert.equal(needsNewCover({ ...reel, uploadPost: { ...reel.uploadPost, coverLink: true } }, now), false);      // already lasting
+    assert.equal(needsNewCover({ ...reel, postAt: now + REQUEUE_FREEZE_MS - 1 }, now), false);                      // too close to change
+    assert.equal(needsNewCover({ ...reel, uploadPost: { ...reel.uploadPost, scheduled: false } }, now), false);     // posting now
+    assert.equal(needsNewCover({ ...reel, kind: 'image' }, now), false);
+    assert.equal(needsNewCover({ ...reel, status: 'posted' }, now), false);
+    assert.equal(needsNewCover({ ...reel, content: { coverPath: null } as never }, now), false);
 });
