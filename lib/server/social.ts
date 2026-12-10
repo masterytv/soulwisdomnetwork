@@ -4,7 +4,7 @@
 // (UPLOAD_POST_API_KEY in Secret Manager); Post starts the job (social.yml, mode send), which hands the post over.
 
 import {
-    actionsFor, canEdit, editableFields, KIND_LABELS, type CarouselContent, type EditableField, type ImageContent, type ReelContent, type SocialAction,
+    actionsFor, canEdit, editableFields, isVideoKind, KIND_LABELS, type CarouselContent, type EditableField, type ImageContent, type ReelContent, type SocialAction,
     type SocialPost,
 } from '@/lib/social/plan';
 import { INSTAGRAM_CAPTION_MAX, FACEBOOK_TITLE_MAX, TIKTOK_CAPTION_MAX, TIKTOK_DESCRIPTION_MAX } from '@/lib/social/captions';
@@ -31,7 +31,7 @@ const signed = (file: string) => adminBucket().file(file).getSignedUrl({ action:
 
 async function view(id: string, post: SocialPost, now: number): Promise<PostView> {
     const c = (post.content ?? {}) as Partial<ReelContent & ImageContent & CarouselContent>;
-    const files = (post.kind === 'carousel' ? (c.slides ?? []).map(sl => sl.path) : [post.kind === 'reel' ? c.coverPath : c.cardPath])
+    const files = (post.kind === 'carousel' ? (c.slides ?? []).map(sl => sl.path) : [isVideoKind(post.kind) ? c.coverPath : c.cardPath])
         .filter((f): f is string => !!f);
     return {
         ...post, id,
@@ -121,7 +121,7 @@ export async function editPost(id: string, words: Record<string, unknown>): Prom
         const text = v.trim();
         if (!text) throw new HttpError(400, `${label} can't be empty`);
         if (key === 'instagramCaption' && text.length > INSTAGRAM_CAPTION_MAX) throw new HttpError(400, `Instagram allows ${INSTAGRAM_CAPTION_MAX} characters; this has ${text.length}`);
-        const tiktokMax = post.kind === 'reel' ? TIKTOK_CAPTION_MAX : TIKTOK_DESCRIPTION_MAX;
+        const tiktokMax = isVideoKind(post.kind) ? TIKTOK_CAPTION_MAX : TIKTOK_DESCRIPTION_MAX;
         if (key === 'tiktokCaption' && text.length > tiktokMax) throw new HttpError(400, `TikTok allows ${tiktokMax} characters; this has ${text.length}`);
         if (key === 'facebookTitle' && text.length > FACEBOOK_TITLE_MAX) throw new HttpError(400, `Facebook allows ${FACEBOOK_TITLE_MAX} characters in a title`);
         if (hasLimitedWords(text)) throw new HttpError(400, `${label} has a word the platforms limit; say it another way`);
