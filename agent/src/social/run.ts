@@ -23,8 +23,8 @@ import { wordsBetween } from '../../../lib/shorts';
 import { episodeLink } from '../../../lib/publishing';
 import { reelCaptions, widenedContent } from '../../../lib/social/captions';
 import {
-    autopostOn, CATCHUP_PLATFORMS, catchupPostAt, etLabel, isVideoKind, widenedPlatforms, FEED_KINDS, feedPostAt, REQUEUE_FREEZE_MS, requeueFeed, KIND_LABELS, LIVE_STATUSES, PLANNED_KINDS, platformsFor, postId, reelPostAt, scheduleFor,
-    needsNewCover, socialStart, statusFromResults, tooLate, whyNot, youtubeVerdict, type CarouselContent, type ImageContent, type PostContent, type PlatformResult, type PostKind,
+    autopostOn, CATCHUP_PLATFORMS, REDO_PLATFORMS, catchupPostAt, etLabel, isVideoKind, widenedPlatforms, FEED_KINDS, feedPostAt, REQUEUE_FREEZE_MS, requeueFeed, KIND_LABELS, LIVE_STATUSES, PLANNED_KINDS, platformsFor, postId, reelPostAt, scheduleFor,
+    missedInstagram, needsNewCover, redoTimes, socialStart, statusFromResults, tooLate, whyNot, youtubeVerdict, type CarouselContent, type ImageContent, type PostContent, type PlatformResult, type PostKind,
     type ReelContent, type SocialPost, type YoutubeState,
 } from '../../../lib/social/plan';
 import { cancelScheduled, configFrom, missingSettings, patchScheduled, postState, sendPhotos, sendReel, type UploadPostConfig } from '../../../lib/social/uploadPost';
@@ -480,6 +480,43 @@ async function planCatchup(config: UploadPostConfig): Promise<number> {
     return 0;
 }
 
+// The Reels that missed Instagram, sent again to Instagram only, two a day (D-2026-12-10-instagram-redo). All are
+// planned at once, each with its own time, while YouTube still shows the Short public.
+async function planRedo(config: UploadPostConfig): Promise<number> {
+    const now = Date.now();
+    const made = (await posts.where('kind', '==', 'redo').get()).docs.map(d => d.data() as SocialPost);
+    const done = new Set(made.map(p => `${p.episodeId}_${p.shortId}`));
+    const reels = (await posts.where('kind', '==', 'reel').get()).docs.map(d => d.data() as SocialPost)
+        .filter(p => missedInstagram(p) && !done.has(`${p.episodeId}_${p.shortId}`))
+        .sort((a, b) => a.postAt - b.postAt);
+    if (!reels.length) return 0;
+    const states = await youtubeStates(reels.map(p => p.youtube.videoId));
+    const open = reels.filter(r => youtubeVerdict(states.get(r.youtube.videoId), r.youtube.publishAt).verdict !== 'cancel');
+    const times = redoTimes(now, open.length, made.map(p => p.postAt));
+    let planned = 0;
+    for (const reel of reels) {
+        const i = open.indexOf(reel);
+        const post: SocialPost = {
+            ...reel, kind: 'redo', platforms: [...REDO_PLATFORMS],
+            postAt: i >= 0 ? times[i] : now,
+            status: i >= 0 ? 'waiting' : 'cancelled',
+            reason: i >= 0 ? (autopost ? null : AUTOPOST_OFF) : 'Not posted: YouTube no longer shows this Short public',
+            uploadPost: null, results: {}, createdAt: now, updatedAt: now,
+        };
+        const ref = posts.doc(postId(reel.episodeId, reel.shortId, 'redo'));
+        try {
+            await ref.create(post);
+        } catch {
+            continue;      // another run made it first
+        }
+        if (i < 0) continue;
+        console.log(`  ➕ Missed Reel "${reel.shortTitle}" to Instagram for ${etLabel(post.postAt)}`);
+        if (autopost) await send(ref, config);
+        planned++;
+    }
+    return planned;
+}
+
 // ─── Read only: what is planned and how it went ─────────────────────────────────
 
 // Every post from the last 7 days and ahead, one line each: its time, kind, Short, platforms, status, and each platform's
@@ -509,6 +546,10 @@ async function check(config: UploadPostConfig): Promise<void> {
     const covers = await renewCovers(config);
     const earlier = await planCatchup(config).catch(error => {
         console.warn(`⚠️ Earlier Shorts: ${(error as Error).message}`);
+        return 0;
+    });
+    const redone = await planRedo(config).catch(error => {
+        console.warn(`⚠️ Missed Reels: ${(error as Error).message}`);
         return 0;
     });
     const now = Date.now();
@@ -572,7 +613,7 @@ async function check(config: UploadPostConfig): Promise<void> {
         await send(d.ref, config);
         sent++;
     }
-    console.log(`✅ Planned ${made}, put in YouTube order ${requeued}, widened to TikTok and X ${widened}, new covers ${covers}, earlier Shorts ${earlier}, cancelled ${cancelled}, moved ${moved}, read back ${read}, retried ${sent}`);
+    console.log(`✅ Planned ${made}, put in YouTube order ${requeued}, widened to TikTok and X ${widened}, new covers ${covers}, earlier Shorts ${earlier}, missed Reels to Instagram ${redone}, cancelled ${cancelled}, moved ${moved}, read back ${read}, retried ${sent}`);
 }
 
 async function main() {

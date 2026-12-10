@@ -79,3 +79,20 @@ entry here (as in `masterytv/short-maker`'s DECISIONS.md, whose entries cover Pr
 - **What it doesn't allow:** any Short again on Instagram or Facebook; more than one earlier Short a day; any other
   account; an AI agent posting during a working session.
 - **Off switch:** repo variable `SOCIAL_AUTOPOST=off` (each then waits for Post), or Cancel on the Social page.
+
+## D-2026-12-10-instagram-redo: Soul Wisdom's 16 missed Reels go to Instagram, two a day
+
+- **When:** 2026-12-10 (Thursday), about 9:20 am ET, in the same Claude Code session as D-2026-12-09-catchup.
+- **Who:** Tom.
+- **His words:** "post the 16 missed Reels to Instagram too, but do them over 8 days (2/day)".
+- **Why:** every Soul Wisdom Reel from Dec 1 to Dec 10 (16) posted on Facebook but failed on Instagram: Upload-Post
+  fetched the cover at the post's time and its signed link had expired ("Could not fetch cover_url"; fixed by
+  masterytv/soulwisdomnetwork#334).
+- **The rule it changes:** D-2026-12-09-catchup did not allow any Short again on Instagram.
+- **What it allows:** each Reel posted before 2026-12-10 12:00 UTC whose Instagram post failed (`missedInstagram`,
+  `REDO_BEFORE`) goes to Soul Wisdom's Instagram only, with its own Instagram caption, oldest first, two a day at noon
+  and 4 pm ET from the day after it is planned (`planRedo`, kind `redo`, `REDO_TIMES`, `redoTimes`), while YouTube still
+  shows the Short public. Each Reel once.
+- **What it doesn't allow:** any Reel again on Facebook, TikTok or X; any Reel whose Instagram post went up; any Reel
+  posted after that time; more than two a day; any other account; an AI agent posting during a working session.
+- **Off switch:** repo variable `SOCIAL_AUTOPOST=off` (each then waits for Post), or Cancel on the Social page.

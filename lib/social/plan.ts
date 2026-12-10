@@ -26,15 +26,20 @@ export const FEED_PLATFORMS: Record<'image' | 'carousel', readonly Platform[]> =
 // were added goes to those two only, one a day, so the new accounts get the back catalogue without the old ones
 // repeating it.
 export const CATCHUP_PLATFORMS: readonly Platform[] = ['tiktok', 'x'];
+// A Reel that missed Instagram (Tom, 2026-12-10, D-2026-12-10-instagram-redo): the 16 Reels of Dec 1 to Dec 10 whose
+// Instagram post failed on an expired cover link go to Instagram only, two a day.
+export const REDO_PLATFORMS: readonly Platform[] = ['instagram'];
 // Where a post of this kind goes.
 export const platformsFor = (kind: PostKind): readonly Platform[] =>
-    kind === 'reel' ? REEL_PLATFORMS : kind === 'catchup' ? CATCHUP_PLATFORMS : FEED_PLATFORMS[kind];
-// The kinds that are a Short's video: a Reel, or an earlier Short sent to TikTok and X.
-export const isVideoKind = (kind: string) => kind === 'reel' || kind === 'catchup';
+    kind === 'reel' ? REEL_PLATFORMS : kind === 'catchup' ? CATCHUP_PLATFORMS : kind === 'redo' ? REDO_PLATFORMS : FEED_PLATFORMS[kind];
+// The kinds that are a Short's video: a Reel, an earlier Short sent to TikTok and X, or a Reel sent again to Instagram.
+export const isVideoKind = (kind: string) => kind === 'reel' || kind === 'catchup' || kind === 'redo';
 
-export const POST_KINDS = ['reel', 'image', 'carousel', 'catchup'] as const;
+export const POST_KINDS = ['reel', 'image', 'carousel', 'catchup', 'redo'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
-export const KIND_LABELS: Record<PostKind, string> = { reel: 'Reel', image: 'Image post', carousel: 'Carousel', catchup: 'Earlier Short (TikTok and X)' };
+export const KIND_LABELS: Record<PostKind, string> = {
+    reel: 'Reel', image: 'Image post', carousel: 'Carousel', catchup: 'Earlier Short (TikTok and X)', redo: 'Missed Reel (Instagram)',
+};
 
 export type PostStatus = 'waiting' | 'sent' | 'posted' | 'partial' | 'failed' | 'held' | 'cancelled' | 'missed';
 export const STATUS_LABELS: Record<PostStatus, string> = {
@@ -157,10 +162,34 @@ export function catchupPostAt(now: number, time = CATCHUP_TIME): number {
     return today - now >= CATCHUP_LEAD_MS ? today : easternToUtc(nextDay(easternDay(now)), time);
 }
 
+// The Reels sent again to Instagram (D-2026-12-10-instagram-redo): those posted before this time whose Instagram post
+// failed, two a day at noon and 4 pm ET from the day after they are planned, oldest first.
+export const REDO_BEFORE = Date.parse('2026-12-10T12:00:00Z');
+export const REDO_TIMES = ['12:00', '16:00'] as const;
+
+export function missedInstagram(reel: Pick<SocialPost, 'kind' | 'status' | 'postAt' | 'platforms' | 'results' | 'content'>): boolean {
+    return reel.kind === 'reel' && reel.status === 'partial' && reel.postAt < REDO_BEFORE && !!reel.content &&
+        reel.platforms.includes('instagram') && !reel.results?.instagram?.ok;
+}
+
+// The next `count` free times for them: noon and 4 pm ET each day from tomorrow, skipping the times already taken.
+export function redoTimes(now: number, count: number, taken: readonly number[] = []): number[] {
+    const out: number[] = [];
+    let day = nextDay(easternDay(now));
+    while (out.length < count) {
+        for (const time of REDO_TIMES) {
+            const at = easternToUtc(day, time);
+            if (out.length < count && !taken.includes(at)) out.push(at);
+        }
+        day = nextDay(day);
+    }
+    return out;
+}
+
 // A post planned before its kind went to more platforms (D-2026-12-07-tiktok-x, D-2026-12-07-feed-tiktok-x): its
 // kind's platforms now, or null when it needs no change.
 export function widenedPlatforms(kind: PostKind, platforms: readonly string[]): Platform[] | null {
-    if (kind === 'catchup') return null;
+    if (kind === 'catchup' || kind === 'redo') return null;
     const now = platformsFor(kind);
     return now.every(p => platforms.includes(p)) ? null : [...now];
 }
@@ -319,6 +348,7 @@ export interface SocialPost {
 // The words a producer can change on a post: what each platform shows.
 export type EditableField = 'instagramCaption' | 'facebookTitle' | 'facebookDescription' | 'facebookCaption' | 'tiktokCaption' | 'xText';
 export function editableFields(kind: PostKind): { key: EditableField; label: string }[] {
+    if (kind === 'redo') return [{ key: 'instagramCaption', label: 'Instagram caption' }];
     if (kind === 'catchup') {
         return [
             { key: 'tiktokCaption', label: 'TikTok caption' },

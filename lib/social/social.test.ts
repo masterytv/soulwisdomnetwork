@@ -321,7 +321,7 @@ test('photoForm: the carousel to TikTok, the image post to X (D-2026-12-07-feed-
 });
 
 // D-2026-12-09-catchup: the queue widened to TikTok and X, and the earlier Shorts.
-import { CATCHUP_PLATFORMS, catchupPostAt, isVideoKind, needsNewCover, widenedPlatforms } from './plan';
+import { CATCHUP_PLATFORMS, catchupPostAt, isVideoKind, missedInstagram, needsNewCover, REDO_BEFORE, redoTimes, widenedPlatforms } from './plan';
 import { widenedContent } from './captions';
 
 test('a post planned before TikTok and X gets its kind’s platforms; nothing else changes', () => {
@@ -373,4 +373,29 @@ test('Upload-Post error_message, and the Reels to hand over again with a lasting
     assert.equal(needsNewCover({ ...reel, kind: 'image' }, now), false);
     assert.equal(needsNewCover({ ...reel, status: 'posted' }, now), false);
     assert.equal(needsNewCover({ ...reel, content: { coverPath: null } as never }, now), false);
+});
+
+// D-2026-12-10-instagram-redo: the Reels that missed Instagram, to Instagram only, two a day at noon and 4 pm ET.
+test('missed Reels go to Instagram only, two a day from tomorrow', () => {
+    const reel = {
+        kind: 'reel' as const, status: 'partial' as const, postAt: Date.parse('2026-12-05T00:00:00Z'),
+        platforms: ['instagram', 'facebook'] as ('instagram' | 'facebook')[], content: { coverPath: 'c.jpg' } as never,
+        results: { instagram: { ok: false, url: null, postId: null, error: 'Invalid cover_url' }, facebook: { ok: true, url: 'u', postId: '1', error: null } },
+    };
+    assert.equal(missedInstagram(reel), true);
+    assert.equal(missedInstagram({ ...reel, results: { ...reel.results, instagram: { ok: true, url: 'u', postId: '2', error: null } } }), false);
+    assert.equal(missedInstagram({ ...reel, postAt: REDO_BEFORE + 1 }), false);
+    assert.equal(missedInstagram({ ...reel, status: 'posted' }), false);
+    assert.equal(missedInstagram({ ...reel, kind: 'catchup' }), false);
+    assert.deepEqual(platformsFor('redo'), ['instagram']);
+    assert.equal(isVideoKind('redo'), true);
+    assert.equal(widenedPlatforms('redo', ['instagram']), null);
+    assert.deepEqual(editableFields('redo').map(f => f.key), ['instagramCaption']);
+    const now = Date.parse('2026-12-10T14:30:00Z');      // 9:30 am ET, Thursday
+    const times = redoTimes(now, 16);
+    assert.equal(times.length, 16);
+    assert.equal(new Date(times[0]).toISOString(), '2026-12-11T17:00:00.000Z');     // Fri noon ET
+    assert.equal(new Date(times[1]).toISOString(), '2026-12-11T21:00:00.000Z');     // Fri 4 pm ET
+    assert.equal(new Date(times[15]).toISOString(), '2026-12-18T21:00:00.000Z');    // 8 days: the next Friday, 4 pm ET
+    assert.deepEqual(redoTimes(now, 2, [times[0]]).map(t => new Date(t).toISOString()), ['2026-12-11T21:00:00.000Z', '2026-12-12T17:00:00.000Z']);
 });
