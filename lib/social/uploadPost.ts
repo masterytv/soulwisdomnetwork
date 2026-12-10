@@ -288,4 +288,4 @@ export const FIELD_NAMES = { instagramCaption: 'instagram_title', facebookTitle:
 // Upload-Post's name for a field of a post of this kind: a TikTok video's caption is its title, a TikTok photo post's
 // is its description (its title is 90 characters).
 export const fieldName = (kind: string, key: keyof typeof FIELD_NAMES): string =>
-    key === 'tiktokCaption' && kind !== 'reel' ? 'tiktok_description' : FIELD_NAMES[key];
+    key === 'tiktokCaption' && kind !== 'reel' && kind !== 'catchup' ? 'tiktok_description' : FIELD_NAMES[key];

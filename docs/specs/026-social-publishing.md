@@ -34,6 +34,7 @@ the post (`content.youtube`), so automatic posting can be added once the API ope
 | Times | Each Reel 3 hours after its Short's YouTube `publishAt`. Feed posts at 7 pm ET; when a carousel and an image post fall on the same day, the image post goes at 7:30 pm |
 | Which Shorts | Every Short approved at Checkpoint E and scheduled on YouTube |
 | TikTok and X (7 December 2026) | Each Reel goes to TikTok and X too, by itself (D-2026-12-07-tiktok-x): `REEL_PLATFORMS` in `lib/social/plan.ts`. TikTok gets its own caption, its link tagged `utm_source=tiktok`; X the same words without links (Upload-Post strips them; `withoutLinks`), a thread when over 280 characters. Image posts and carousels stayed on Instagram and Facebook until D-2026-12-07-feed-tiktok-x: each carousel also goes to TikTok as a photo post (title within 90 characters, the caption as its description, `auto_add_music`), each image post to X without links (`FEED_PLATFORMS`, `platformsFor`) |
+| Queued posts and earlier Shorts (9 December 2026) | D-2026-12-09-catchup: every post planned before TikTok and X and still more than two hours ahead gets its kind's platforms, with its TikTok and X words written from its Instagram caption, taken back from Upload-Post and handed over again when it already was (`widenQueued`); each Reel that went out before then goes to TikTok and X only, oldest first, one a day at 3 pm ET (kind `catchup`, `planCatchup`). `social.yml` mode `report` lists the last 7 days and what is ahead, read only |
 
 Settled in the plan, kept here:
 

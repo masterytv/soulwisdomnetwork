@@ -22,11 +22,19 @@ export const FEED_PLATFORMS: Record<'image' | 'carousel', readonly Platform[]> =
     carousel: ['instagram', 'facebook', 'tiktok'],
 };
 // Where a post of this kind goes.
-export const platformsFor = (kind: PostKind): readonly Platform[] => (kind === 'reel' ? REEL_PLATFORMS : FEED_PLATFORMS[kind]);
+// Where an earlier Short goes again (Tom, 2026-12-09, D-2026-12-09-catchup): a Reel that went out before TikTok and X
+// were added goes to those two only, one a day, so the new accounts get the back catalogue without the old ones
+// repeating it.
+export const CATCHUP_PLATFORMS: readonly Platform[] = ['tiktok', 'x'];
+// Where a post of this kind goes.
+export const platformsFor = (kind: PostKind): readonly Platform[] =>
+    kind === 'reel' ? REEL_PLATFORMS : kind === 'catchup' ? CATCHUP_PLATFORMS : FEED_PLATFORMS[kind];
+// The kinds that are a Short's video: a Reel, or an earlier Short sent to TikTok and X.
+export const isVideoKind = (kind: string) => kind === 'reel' || kind === 'catchup';
 
-export const POST_KINDS = ['reel', 'image', 'carousel'] as const;
+export const POST_KINDS = ['reel', 'image', 'carousel', 'catchup'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
-export const KIND_LABELS: Record<PostKind, string> = { reel: 'Reel', image: 'Image post', carousel: 'Carousel' };
+export const KIND_LABELS: Record<PostKind, string> = { reel: 'Reel', image: 'Image post', carousel: 'Carousel', catchup: 'Earlier Short (TikTok and X)' };
 
 export type PostStatus = 'waiting' | 'sent' | 'posted' | 'partial' | 'failed' | 'held' | 'cancelled' | 'missed';
 export const STATUS_LABELS: Record<PostStatus, string> = {
@@ -137,6 +145,25 @@ export const FEED_KINDS: PostKind[] = ['carousel', 'image'];
 
 // A feed post this close to its time keeps it when the queue is put in order again.
 export const REQUEUE_FREEZE_MS = 2 * 3_600_000;
+
+// An earlier Short's time on TikTok and X, 3 pm ET (D-2026-12-09-catchup): apart from the Reels and the feed posts.
+export const CATCHUP_TIME = '15:00';
+// How far ahead an earlier Short is set, so Upload-Post has it with its time.
+export const CATCHUP_LEAD_MS = 30 * 60_000;
+
+// When the next earlier Short goes: today at 3 pm ET if that is far enough ahead, else tomorrow's.
+export function catchupPostAt(now: number, time = CATCHUP_TIME): number {
+    const today = easternToUtc(easternDay(now), time);
+    return today - now >= CATCHUP_LEAD_MS ? today : easternToUtc(nextDay(easternDay(now)), time);
+}
+
+// A post planned before its kind went to more platforms (D-2026-12-07-tiktok-x, D-2026-12-07-feed-tiktok-x): its
+// kind's platforms now, or null when it needs no change.
+export function widenedPlatforms(kind: PostKind, platforms: readonly string[]): Platform[] | null {
+    if (kind === 'catchup') return null;
+    const now = platformsFor(kind);
+    return now.every(p => platforms.includes(p)) ? null : [...now];
+}
 
 // One kind's queue put in the Shorts' YouTube order (2026-11-24: the first catch-up queued episode by episode, so a Short
 // out on 15 December had its carousel on 3 January). Posts already out, or within REQUEUE_FREEZE_MS of their time, keep
@@ -281,6 +308,12 @@ export interface SocialPost {
 // The words a producer can change on a post: what each platform shows.
 export type EditableField = 'instagramCaption' | 'facebookTitle' | 'facebookDescription' | 'facebookCaption' | 'tiktokCaption' | 'xText';
 export function editableFields(kind: PostKind): { key: EditableField; label: string }[] {
+    if (kind === 'catchup') {
+        return [
+            { key: 'tiktokCaption', label: 'TikTok caption' },
+            { key: 'xText', label: 'X text (no links; a thread when over 280 characters)' },
+        ];
+    }
     if (kind === 'reel') {
         return [
             { key: 'instagramCaption', label: 'Instagram caption' },

@@ -181,3 +181,23 @@ export function youtubePostText(o: { title: string; speaker: string; show: strin
         o.episode.url ? `${o.episode.linkText}: ${o.episode.url}` : '',
     ].filter(Boolean).join('\n\n');
 }
+
+// The words a post planned before TikTok and X lacks, written from its own Instagram caption (D-2026-12-09-catchup):
+// a Reel's TikTok caption and X text, an image post's X text, a carousel's TikTok title and description. Words already
+// there are kept.
+export function widenedContent(kind: string, c: { title?: string; instagramCaption?: string; tiktokTitle?: string; tiktokCaption?: string; xText?: string }): {
+    tiktokTitle?: string; tiktokCaption?: string; xText?: string;
+} {
+    const ig = c.instagramCaption ?? '';
+    const forTiktok = ig.replace(/utm_source=instagram/g, 'utm_source=tiktok');
+    const forX = fit(withoutLinks(ig), X_TEXT_MAX);
+    if (kind === 'reel' || kind === 'catchup') return { tiktokCaption: c.tiktokCaption ?? fit(forTiktok, TIKTOK_CAPTION_MAX), xText: c.xText ?? forX };
+    if (kind === 'image') return { xText: c.xText ?? forX };
+    if (kind === 'carousel') {
+        return {
+            tiktokTitle: c.tiktokTitle ?? fit(c.title ?? '', TIKTOK_PHOTO_TITLE_MAX),
+            tiktokCaption: c.tiktokCaption ?? fit(forTiktok, TIKTOK_DESCRIPTION_MAX),
+        };
+    }
+    return {};
+}

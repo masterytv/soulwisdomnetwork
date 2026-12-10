@@ -61,3 +61,21 @@ entry here (as in `masterytv/short-maker`'s DECISIONS.md, whose entries cover Pr
   other account; an AI agent posting during a working session.
 - **Off switch:** repo variable `SOCIAL_AUTOPOST=off`, the same switch as the other posts; or take the platform out of
   `FEED_PLATFORMS`.
+
+## D-2026-12-09-catchup: Soul Wisdom's queue and earlier Shorts go to TikTok and X
+
+- **When:** 2026-12-09 (Wednesday), about 5:30 pm ET, in the same Claude Code session as D-2026-12-07-feed-tiktok-x.
+- **Who:** Tom.
+- **His words:** "see if we can schedule the shorts that were already made", then, asked which posts, chose "Queued +
+  back catalogue": the posts planned but not yet out get TikTok and X, and the Shorts already out on Instagram and
+  Facebook also go to TikTok and X, one a day.
+- **The rule it changes:** D-2026-12-07-tiktok-x and D-2026-12-07-feed-tiktok-x applied only to posts planned after them.
+- **What it allows:** (1) every Reel, image post and carousel planned before then and still more than two hours ahead
+  goes to TikTok or X as its kind now does, its TikTok and X words written from its own Instagram caption; one already
+  handed to Upload-Post is taken back and handed over again at its own time (`widenQueued`, `widenedPlatforms`,
+  `widenedContent`); (2) each Reel that went out before TikTok and X were added goes to Soul Wisdom's own TikTok and X
+  only, oldest first, one a day at 3 pm ET, while YouTube still shows the Short public (`planCatchup`, kind `catchup`,
+  `CATCHUP_PLATFORMS`).
+- **What it doesn't allow:** any Short again on Instagram or Facebook; more than one earlier Short a day; any other
+  account; an AI agent posting during a working session.
+- **Off switch:** repo variable `SOCIAL_AUTOPOST=off` (each then waits for Post), or Cancel on the Social page.

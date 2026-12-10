@@ -319,3 +319,38 @@ test('photoForm: the carousel to TikTok, the image post to X (D-2026-12-07-feed-
     assert.equal(fieldName('reel', 'tiktokCaption'), 'tiktok_title');
     assert.equal(fieldName('image', 'xText'), 'x_title');
 });
+
+// D-2026-12-09-catchup: the queue widened to TikTok and X, and the earlier Shorts.
+import { CATCHUP_PLATFORMS, catchupPostAt, isVideoKind, widenedPlatforms } from './plan';
+import { widenedContent } from './captions';
+
+test('a post planned before TikTok and X gets its kind’s platforms; nothing else changes', () => {
+    assert.deepEqual(widenedPlatforms('reel', ['instagram', 'facebook']), ['instagram', 'facebook', 'tiktok', 'x']);
+    assert.deepEqual(widenedPlatforms('image', ['instagram', 'facebook']), ['instagram', 'facebook', 'x']);
+    assert.deepEqual(widenedPlatforms('carousel', ['instagram', 'facebook']), ['instagram', 'facebook', 'tiktok']);
+    assert.equal(widenedPlatforms('image', ['instagram', 'facebook', 'x']), null);
+    assert.equal(widenedPlatforms('catchup', ['tiktok', 'x']), null);
+});
+
+test('the words TikTok and X need are written from the Instagram caption, links out for X', () => {
+    const ig = 'A title\n\n— Ann, on Soul Wisdom\n\nWatch the episode: https://youtu.be/x?utm_source=instagram\n\n#soulwisdom';
+    const reel = widenedContent('reel', { title: 'A title', instagramCaption: ig });
+    assert.match(reel.tiktokCaption!, /utm_source=tiktok/);
+    assert.doesNotMatch(reel.xText!, /https?:/);
+    assert.match(reel.xText!, /#soulwisdom/);
+    assert.deepEqual(Object.keys(widenedContent('image', { instagramCaption: ig })), ['xText']);
+    const car = widenedContent('carousel', { title: 'A title', instagramCaption: ig });
+    assert.equal(car.tiktokTitle, 'A title');
+    assert.match(car.tiktokCaption!, /utm_source=tiktok/);
+    assert.equal(widenedContent('image', { instagramCaption: ig, xText: 'mine' }).xText, 'mine');
+});
+
+test('an earlier Short goes to TikTok and X only, at 3 pm ET today if far enough ahead, else tomorrow', () => {
+    assert.deepEqual([...platformsFor('catchup')], [...CATCHUP_PLATFORMS]);
+    assert.deepEqual([...CATCHUP_PLATFORMS], ['tiktok', 'x']);
+    assert.equal(isVideoKind('catchup'), true);
+    assert.equal(catchupPostAt(Date.parse('2026-12-09T17:00:00Z')), Date.parse('2026-12-09T20:00:00Z'));
+    assert.equal(catchupPostAt(Date.parse('2026-12-09T19:45:00Z')), Date.parse('2026-12-10T20:00:00Z'));
+    assert.deepEqual(editableFields('catchup').map(f => f.key), ['tiktokCaption', 'xText']);
+    assert.equal(fieldName('catchup', 'tiktokCaption'), 'tiktok_title');
+});
